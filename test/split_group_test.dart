@@ -151,7 +151,7 @@ void main() {
     expect(shown('192.0.2.71'), 0);
     expect(shown('192.0.2.74'), 1);
     // The session on screen is also named in the status bar under it.
-    expect(find.descendant(of: find.byKey(const Key('session-status-bar')), matching: find.text('192.0.2.74')),
+    expect(find.descendant(of: find.byKey(const Key('session-status-bar')), matching: find.text('192.0.2.74:22')),
         findsOneWidget);
     expect(app.activeGroupId, isNull);
 

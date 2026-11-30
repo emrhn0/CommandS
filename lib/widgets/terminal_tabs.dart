@@ -2520,7 +2520,7 @@ class _HomeButton extends StatelessWidget {
 }
 
 /// A thin line under the sessions about the one in use: its protocol, its
-/// address (a click copies it) and how long it has been open.
+/// address (a click copies it), connection time and total tab time.
 class SessionStatusBar extends StatefulWidget {
   const SessionStatusBar({super.key, required this.tab, this.now});
 
@@ -2560,23 +2560,22 @@ class _SessionStatusBarState extends State<SessionStatusBar> {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
     final palette = AppPalette.of(context);
     final accent = Theme.of(context).colorScheme.primary;
     final c = widget.tab.controller;
-    final protocol = switch (c) {
-      RdpSessionController() || MacRdpSessionController() => 'RDP',
-      SerialSessionController() => 'Serial',
-      _ => 'SSH',
+    final (protocol, port) = switch (c) {
+      PtySessionController() => (c.protocol.label, c.port),
+      RdpSessionController() => ('RDP', c.conn.port),
+      MacRdpSessionController() => ('RDP', c.conn.port),
+      SerialSessionController() => (tr('Serial'), null),
+      _ => ('SSH', null),
     };
-    final conn = app.connections.where((x) => x.id == widget.tab.connectionId).firstOrNull;
-    final defaultPort = protocol == 'RDP' ? 3389 : 22;
-    final address = switch (conn) {
-      final conn? when conn.port != defaultPort && protocol != 'Serial' => '${conn.host}:${conn.port}',
-      final conn? => conn.host,
-      null => c.host,
-    };
+    final host = c.host;
+    final address = port == null
+        ? host
+        : host.contains(':') && !host.startsWith('[') ? '[$host]:$port' : '$host:$port';
     final now = widget.now?.call() ?? DateTime.now();
+    final session = widget.tab.sessionDurationAt(now);
     final style = TextStyle(fontSize: 11, color: palette.textDim);
     return Container(
       key: const Key('session-status-bar'),
@@ -2617,8 +2616,18 @@ class _SessionStatusBarState extends State<SessionStatusBar> {
           ),
           const SizedBox(width: 12),
           Text(
-            SessionStatusBar.durationLabel(now.difference(widget.tab.openedAt)),
+            tr('Session: {duration}', {
+              'duration': session == null ? '—' : SessionStatusBar.durationLabel(session),
+            }),
             key: const Key('session-status-duration'),
+            style: style,
+          ),
+          const SizedBox(width: 12),
+          Text(
+            tr('Total: {duration}', {
+              'duration': SessionStatusBar.durationLabel(now.difference(widget.tab.openedAt)),
+            }),
+            key: const Key('session-status-total'),
             style: style,
           ),
         ],
