@@ -3,7 +3,6 @@ import 'package:commands/providers/app_state.dart';
 import 'package:commands/services/storage_service.dart';
 import 'package:commands/theme/app_theme.dart';
 import 'package:commands/widgets/app_dialog.dart';
-import 'package:commands/widgets/app_dialog.dart';
 import 'package:commands/widgets/new_connection_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
