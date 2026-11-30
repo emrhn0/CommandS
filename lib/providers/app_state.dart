@@ -289,7 +289,6 @@ class AppState extends ChangeNotifier {
       AppCommandId.copyPassword => commandPassword != null,
       AppCommandId.typePassword => !homeShown &&
           controller is PtySessionController &&
-          controller.isSsh &&
           controller.status == SessionStatus.running && commandPassword != null,
       _ => true,
     };
@@ -1731,8 +1730,8 @@ class AppState extends ChangeNotifier {
             host: conn.host,
             port: conn.port,
             protocol: conn.protocol,
-            username: ssh ? conn.username : '',
-            password: ssh && conn.rememberPassword ? conn.password : '',
+            username: conn.username,
+            password: conn.rememberPassword ? conn.password : '',
             enablePassword: ssh ? conn.enablePassword : '',
             tabTitle: conn.name,
             recordByDefault: conn.recordSessionByDefault,

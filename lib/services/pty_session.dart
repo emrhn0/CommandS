@@ -373,6 +373,7 @@ class PtySessionController implements TerminalSessionController {
   }
 
   LoginWatcher? _login;
+  TelnetLoginWatcher? _telnetLogin;
 
   /// Takes the place of the process's input in tests.
   @visibleForTesting
@@ -536,6 +537,7 @@ class PtySessionController implements TerminalSessionController {
   void debugSetStatus(SessionStatus value) => _setStatus(value);
 
   void _onTerminalInput(String data) {
+    if (data.isNotEmpty) _telnetLogin = null;
     final line = _lineInput;
     if (line != null) {
       line(data);
@@ -686,8 +688,15 @@ class PtySessionController implements TerminalSessionController {
           : tr('Telnet client not found. Install a telnet command-line client.'));
       return;
     }
-    // No SSH probe or saved credentials. The remote Telnet prompt owns login.
     terminal.write('${tr('Telnet is not encrypted.')}\r\n');
+    final hasUsername = _isTelnetLoginLine(_username);
+    final hasPassword = _isTelnetLoginLine(_password);
+    if (hasUsername || hasPassword) {
+      _telnetLogin = TelnetLoginWatcher(
+        hasUsername: hasUsername,
+        hasPassword: hasPassword,
+      );
+    }
     if (windows) {
       // Plink reads console key events through ConPTY and drops navigation
       // keys. Pipes keep the terminal's escape sequences intact.
@@ -726,6 +735,11 @@ class PtySessionController implements TerminalSessionController {
     );
     _attachPty(generation, cleanUpEarly: false);
   }
+
+  static final _telnetControlChars = RegExp(r'[\x00-\x1f\x7f-\x9f]');
+
+  static bool _isTelnetLoginLine(String value) =>
+      value.isNotEmpty && !_telnetControlChars.hasMatch(value);
 
   static String? _findUnixTelnet() {
     // A GUI launched from Finder need not inherit the shell's PATH.
@@ -1148,7 +1162,18 @@ class PtySessionController implements TerminalSessionController {
     }
     if (!_outputController.isClosed) _outputController.add(text);
     _sniffAdd(text);
-    if (!isSsh) return;
+    if (!isSsh) {
+      switch (_telnetLogin?.feed(text)) {
+        case TelnetLoginPrompt.username:
+          _write('$_username\r');
+        case TelnetLoginPrompt.password:
+          _write('$_password\r');
+          _telnetLogin = null;
+        case null:
+          break;
+      }
+      return;
+    }
     _watchLogin(text);
     _watchSudo(text);
     _watchEnable(text);
@@ -1190,6 +1215,7 @@ class PtySessionController implements TerminalSessionController {
       onDone: outputDone?.complete,
       onError: (Object e) {
         if (generation != _generation) return;
+        _telnetLogin = null;
         lastError = e.toString();
         _flush();
         terminal.write('\r\n[error] $e\r\n');
@@ -1201,6 +1227,7 @@ class PtySessionController implements TerminalSessionController {
       exitCode.then((code) async {
         if (outputDone != null) await outputDone.future;
         if (generation != _generation) return;
+        _telnetLogin = null;
         _telnetProcess = null;
         decoder.close();
         _flushTimer?.cancel();
@@ -1225,6 +1252,7 @@ class PtySessionController implements TerminalSessionController {
 
   void _stopProcess() {
     _generation++;
+    _telnetLogin = null;
     _sniffStop();
     _flushTimer?.cancel();
     _flush();
