@@ -242,8 +242,11 @@ void main() {
       );
       addTearDown(session.dispose);
       final tab = OpenTab(id: 'telnet', controller: session, clock: () => now);
-      Future<void> showStatus() => tester.pumpWidget(MaterialApp(
-        home: Scaffold(body: SessionStatusBar(tab: tab, now: () => now)),
+      Future<void> showStatus({double? width}) => tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: SizedBox(
+          width: width,
+          child: SessionStatusBar(tab: tab, now: () => now),
+        )),
       ));
 
       now = opened.add(const Duration(minutes: 2));
@@ -274,6 +277,11 @@ void main() {
       await showStatus();
       expect(find.text('Session: 3 min'), findsOneWidget);
       expect(find.text('Total: 21 min'), findsOneWidget);
+
+      await showStatus(width: 120);
+      expect(find.text('Session: 3 min'), findsOneWidget);
+      expect(find.text('Total: 21 min'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 

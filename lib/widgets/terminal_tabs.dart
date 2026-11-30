@@ -2577,20 +2577,14 @@ class _SessionStatusBarState extends State<SessionStatusBar> {
     final now = widget.now?.call() ?? DateTime.now();
     final session = widget.tab.sessionDurationAt(now);
     final style = TextStyle(fontSize: 11, color: palette.textDim);
-    return Container(
-      key: const Key('session-status-bar'),
-      height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: Theme.of(context).dividerColor))),
-      child: Row(
-        children: [
-          Text(protocol, style: style.copyWith(color: accent, fontWeight: FontWeight.w600)),
-          const SizedBox(width: 8),
-          // The address takes the room up to the time, which sits at the end.
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Tooltip(
+    final endpoint = Row(
+      children: [
+        Text(protocol, style: style.copyWith(color: accent, fontWeight: FontWeight.w600)),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Tooltip(
               message: tr('Copy address'),
               child: InkWell(
                 key: const Key('session-status-address'),
@@ -2612,25 +2606,56 @@ class _SessionStatusBarState extends State<SessionStatusBar> {
                 ),
               ),
             ),
-            ),
           ),
-          const SizedBox(width: 12),
-          Text(
-            tr('Session: {duration}', {
-              'duration': session == null ? '—' : SessionStatusBar.durationLabel(session),
-            }),
-            key: const Key('session-status-duration'),
-            style: style,
-          ),
-          const SizedBox(width: 12),
-          Text(
-            tr('Total: {duration}', {
-              'duration': SessionStatusBar.durationLabel(now.difference(widget.tab.openedAt)),
-            }),
-            key: const Key('session-status-total'),
-            style: style,
-          ),
-        ],
+        ),
+      ],
+    );
+    final times = Wrap(
+      alignment: WrapAlignment.end,
+      spacing: 12,
+      runSpacing: 2,
+      children: [
+        Text(
+          tr('Session: {duration}', {
+            'duration': session == null ? '—' : SessionStatusBar.durationLabel(session),
+          }),
+          key: const Key('session-status-duration'),
+          style: style,
+        ),
+        Text(
+          tr('Total: {duration}', {
+            'duration': SessionStatusBar.durationLabel(now.difference(widget.tab.openedAt)),
+          }),
+          key: const Key('session-status-total'),
+          style: style,
+        ),
+      ],
+    );
+    return Container(
+      key: const Key('session-status-bar'),
+      constraints: const BoxConstraints(minHeight: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(border: Border(top: BorderSide(color: Theme.of(context).dividerColor))),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 260) {
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [endpoint, const SizedBox(height: 2), times],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: endpoint),
+              const SizedBox(width: 12),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.6),
+                child: times,
+              ),
+            ],
+          );
+        },
       ),
     );
   }
