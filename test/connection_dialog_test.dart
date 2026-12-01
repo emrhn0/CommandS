@@ -1,5 +1,6 @@
 import 'package:commands/models/models.dart';
 import 'package:commands/providers/app_state.dart';
+import 'package:commands/services/storage_service.dart';
 import 'package:commands/theme/app_theme.dart';
 import 'package:commands/widgets/app_dialog.dart';
 import 'package:commands/widgets/new_connection_dialog.dart';
@@ -14,7 +15,7 @@ void main() {
     matching: find.byType(TextField),
   );
 
-  testWidgets('a Telnet connection defaults to port 23 and saves without credentials', (tester) async {
+  testWidgets('a Telnet connection saves and reloads its username and password', (tester) async {
     tester.view.physicalSize = const Size(1000, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -37,8 +38,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Telnet'));
     await tester.pumpAndSettle();
-    expect(find.text('Telnet is not encrypted. Enter login details in the terminal.'), findsOneWidget);
-    expect(find.text('Username'), findsNothing);
+    expect(find.text('Telnet is not encrypted. Saved credentials fill recognized login prompts.'), findsOneWidget);
+    expect(find.text('Username'), findsOneWidget);
     expect(find.text('Enable password'), findsNothing);
     final port = find.byWidgetPredicate(
       (widget) => widget is TextField && widget.controller?.text == '23',
@@ -50,14 +51,28 @@ void main() {
       (widget) => widget is TextField && widget.autofocus,
     );
     await tester.enterText(host, '192.0.2.11');
+    final username = find.descendant(
+      of: find.widgetWithText(LabeledField, 'Username'),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(username, 'test-user');
+    await tester.enterText(
+      find.byWidgetPredicate((widget) => widget is TextField && widget.obscureText),
+      'example-secret',
+    );
     await tester.tap(find.widgetWithText(OutlinedButton, 'Save'));
     await tester.pumpAndSettle();
 
-    final connection = app.connections.single;
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('commands.connections'), contains('passwordEnc'));
+    expect(prefs.getString('commands.connections'), isNot(contains('example-secret')));
+    final connection = (await StorageService().loadConnections()).single;
     expect(connection.protocol, ConnectionProtocol.telnet);
     expect(connection.host, '192.0.2.11');
     expect(connection.port, 2323);
-    expect(connection.rememberPassword, isFalse);
+    expect(connection.rememberPassword, isTrue);
+    expect(connection.username, 'test-user');
+    expect(connection.password, 'example-secret');
   });
 
   testWidgets('editing a connection: switch to RDP, set options, save in place', (tester) async {

@@ -88,11 +88,12 @@ void main() {
     expect(session.connectionForDuplicate().port, 2323);
   });
 
-  test('Plink shows the Telnet login prompt and sends keyboard input', () async {
+  test('Plink fills saved Telnet credentials at their prompts and sends keyboard input', () async {
     final listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(listener.close);
     final connected = Completer<Socket>();
     final received = Completer<String>();
+    final password = Completer<void>();
     final arrow = Completer<void>();
     final reader = StringBuffer();
     final subscription = listener.listen((peer) {
@@ -103,8 +104,11 @@ void main() {
       connected.complete(peer);
       peer.listen((bytes) {
         reader.write(latin1.decode(bytes));
-        if (!received.isCompleted && reader.toString().contains('test-user\r')) {
+        if (!received.isCompleted && reader.toString().contains('saved-user\r')) {
           received.complete(reader.toString());
+        }
+        if (!password.isCompleted && reader.toString().contains('example-secret\r')) {
+          password.complete();
         }
         if (!arrow.isCompleted && reader.toString().contains('\x1b[A')) {
           arrow.complete();
@@ -138,10 +142,10 @@ void main() {
     final peer = await connected.future.timeout(const Duration(seconds: 8));
     addTearDown(peer.destroy);
     await prompt.future.timeout(const Duration(seconds: 5));
-    expect(reader.toString(), isNot(contains('saved-user')));
-    expect(reader.toString(), isNot(contains('example-secret')));
-    session.sendInput('test-user\r');
-    expect(await received.future.timeout(const Duration(seconds: 5)), contains('test-user\r'));
+    final beforePasswordPrompt = await received.future.timeout(const Duration(seconds: 5));
+    expect(beforePasswordPrompt, isNot(contains('example-secret')));
+    peer.write('\r\nPassword: ');
+    await password.future.timeout(const Duration(seconds: 5));
     session.sendInput('\x1b[A');
     await arrow.future.timeout(const Duration(seconds: 3));
   }, skip: Platform.isWindows && PtySessionController.findPlink() != null

@@ -161,8 +161,8 @@ const turkish = <String, String>{
   'Edit…': 'Düzenle…',
   'Clone': 'Kopyala',
   'Telnet is not encrypted.': 'Telnet bağlantısı şifrelenmez.',
-  'Telnet is not encrypted. Enter login details in the terminal.':
-      'Telnet bağlantısı şifrelenmez. Giriş bilgilerini terminalde girin.',
+  'Telnet is not encrypted. Saved credentials fill recognized login prompts.':
+      'Telnet bağlantısı şifrelenmez. Kayıtlı bilgiler tanınan giriş istemlerine girilir.',
   'Enter a valid Telnet host and port.': 'Geçerli bir Telnet adresi ve portu girin.',
   'Telnet client not found. Install PuTTY or use the packaged Windows build.':
       'Telnet istemcisi bulunamadı. PuTTY kurun veya CommandS Windows paketini kullanın.',

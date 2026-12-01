@@ -40,7 +40,6 @@ class LoginWatcher {
   static const window = Duration(minutes: 3);
 
   static const _tailLimit = 1024;
-  static final _ansi = RegExp(r'\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])');
 
   final DateTime Function() _clock;
   final DateTime _started;
@@ -74,6 +73,63 @@ class LoginWatcher {
     if (_password.hasMatch(_tail)) {
       _done = true;
       return const LoginPasswordPrompt();
+    }
+    return null;
+  }
+}
+
+final _ansi = RegExp(r'\x1B(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1B]*(?:\x07|\x1B\\)|[@-Z\\-_])');
+
+enum TelnetLoginPrompt { username, password }
+
+/// Telnet has no local authentication prompt to match. Read the current
+/// terminal line only, and try each saved credential once during startup.
+class TelnetLoginWatcher {
+  TelnetLoginWatcher({
+    required this.hasUsername,
+    required this.hasPassword,
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now,
+       _started = (clock ?? DateTime.now)();
+
+  static const window = Duration(minutes: 1);
+  static final _username = RegExp(r'^(?:login|user\s*name)\s*:$', caseSensitive: false);
+  static final _password = RegExp(r'^password\s*:$', caseSensitive: false);
+  static final _lineBreak = RegExp(r'[\r\n]');
+
+  final bool hasUsername;
+  final bool hasPassword;
+  final DateTime Function() _clock;
+  final DateTime _started;
+  String _tail = '';
+  bool _sentUsername = false;
+  bool _done = false;
+
+  TelnetLoginPrompt? feed(String text) {
+    if (_done) return null;
+    if (_clock().difference(_started) > window) {
+      _done = true;
+      return null;
+    }
+    _tail += text.replaceAll(_ansi, '');
+    _tail = _tail.substring(_tail.lastIndexOf(_lineBreak) + 1);
+    if (_tail.length > 256) {
+      // Wait for the next line. A long banner ending in "Password:" is not
+      // a login prompt.
+      _tail = '…';
+      return null;
+    }
+    final line = _tail.trim();
+    if (_username.hasMatch(line)) {
+      _done = _sentUsername || !hasUsername || !hasPassword;
+      if (_sentUsername || !hasUsername) return null;
+      _sentUsername = true;
+      _tail = '';
+      return TelnetLoginPrompt.username;
+    }
+    if (_password.hasMatch(line) && hasPassword && (!hasUsername || _sentUsername)) {
+      _done = true;
+      return TelnetLoginPrompt.password;
     }
     return null;
   }

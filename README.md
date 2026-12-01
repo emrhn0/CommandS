@@ -142,8 +142,8 @@ are made.
 
 ## Third-party
 
-Telnet uses port 23 by default. Enter login details in the terminal. Telnet
-sends its traffic unencrypted. On macOS, install a command-line `telnet`
+Telnet uses port 23 by default and sends its traffic unencrypted. You can save
+login details for recognized prompts or enter them in the terminal. On macOS, install a command-line `telnet`
 client available on PATH or in a standard Homebrew location.
 
 The Windows build bundles PuTTY's `plink.exe` for Telnet and as a fallback SSH client,

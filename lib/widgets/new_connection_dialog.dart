@@ -161,12 +161,12 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
       autoNamePending: autoName,
       host: host,
       port: port,
-      username: telnet ? '' : _username.text.trim(),
+      username: _username.text.trim(),
       // A saved connection always remembers whatever password field it was
       // given — that's the point of typing one in here. An empty field just
       // means "ask at connect time", same as before.
-      rememberPassword: !telnet,
-      password: telnet ? '' : _password.text,
+      rememberPassword: true,
+      password: _password.text,
       enablePassword: _protocol == ConnectionProtocol.ssh ? _enablePassword.text : '',
       folderId: _folderId,
       protocol: _protocol,
@@ -176,7 +176,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
       recordSessionByDefault: _protocol != ConnectionProtocol.rdp && _recordSessionByDefault,
       device: _pickedDevice ?? _detectedDevice,
       deviceManual: _pickedDevice != null,
-      credentialProfileId: telnet ? null : _profileId,
+      credentialProfileId: _profileId,
       answerLoginQuestionYes: _protocol == ConnectionProtocol.ssh && _answerLoginYes,
     );
   }
@@ -375,7 +375,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                tr('Telnet is not encrypted. Enter login details in the terminal.'),
+                tr('Telnet is not encrypted. Saved credentials fill recognized login prompts.'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -419,54 +419,52 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
             ),
           ),
           if (!rdp) _deviceField(),
-          if (!telnet) ...[
-            const _Section('Credentials'),
-            _profileField(app),
-            if (_profileId != null && app.credentialProfiles.any((p) => p.id == _profileId)) ...[
-              Padding(
-                padding: const EdgeInsets.only(left: 2, bottom: 8),
-                child: Text(
-                  tr("Logs in as {user} with the profile's password. Change them in the profile.", {
-                    'user': app.credentialProfiles.firstWhere((p) => p.id == _profileId).username.isEmpty
-                        ? '—'
-                        : app.credentialProfiles.firstWhere((p) => p.id == _profileId).username,
-                  }),
-                  style: TextStyle(fontSize: 12, color: Theme.of(context).textTheme.bodySmall?.color),
-                ),
+          const _Section('Credentials'),
+          _profileField(app),
+          if (_profileId != null && app.credentialProfiles.any((p) => p.id == _profileId)) ...[
+            Padding(
+              padding: const EdgeInsets.only(left: 2, bottom: 8),
+              child: Text(
+                tr("Logs in as {user} with the profile's password. Change them in the profile.", {
+                  'user': app.credentialProfiles.firstWhere((p) => p.id == _profileId).username.isEmpty
+                      ? '—'
+                      : app.credentialProfiles.firstWhere((p) => p.id == _profileId).username,
+                }),
+                style: TextStyle(fontSize: 12, color: Theme.of(context).textTheme.bodySmall?.color),
               ),
-              if (rdp)
-                LabeledField(
-                  label: 'Domain',
-                  child: TextField(controller: _domain, decoration: InputDecoration(hintText: tr('Optional'))),
-                ),
-            ] else ...[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: LabeledField(
-                      label: 'Username',
-                      child: TextField(controller: _username, autofocus: _isSaveOfQuick),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: rdp
-                        ? LabeledField(
-                            label: 'Domain',
-                            child: TextField(
-                              controller: _domain,
-                              decoration: InputDecoration(hintText: tr('Optional')),
-                            ),
-                          )
-                        : _passwordField(),
-                  ),
-                ],
+            ),
+            if (rdp)
+              LabeledField(
+                label: 'Domain',
+                child: TextField(controller: _domain, decoration: InputDecoration(hintText: tr('Optional'))),
               ),
-              if (rdp) _passwordField(),
-            ],
-            if (!rdp) _enablePasswordField(),
+          ] else ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: LabeledField(
+                    label: 'Username',
+                    child: TextField(controller: _username, autofocus: _isSaveOfQuick),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: rdp
+                      ? LabeledField(
+                          label: 'Domain',
+                          child: TextField(
+                            controller: _domain,
+                            decoration: InputDecoration(hintText: tr('Optional')),
+                          ),
+                        )
+                      : _passwordField(),
+                ),
+              ],
+            ),
+            if (rdp) _passwordField(),
           ],
+          if (!rdp && !telnet) _enablePasswordField(),
           if (!rdp) ...[
             const _Section('Other'),
             InkWell(
