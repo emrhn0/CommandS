@@ -28,13 +28,43 @@ import '../services/hostname_discovery.dart';
 import '../theme/theme_presets.dart';
 
 class OpenTab {
-  OpenTab({required this.id, required this.controller, this.connectionId, DateTime? openedAt})
-      : openedAt = openedAt ?? DateTime.now();
+  OpenTab({
+    required this.id,
+    required this.controller,
+    this.connectionId,
+    DateTime? openedAt,
+    DateTime Function()? clock,
+    VoidCallback? onStatusChanged,
+  }) : openedAt = openedAt ?? (clock ?? DateTime.now)() {
+    final now = clock ?? DateTime.now;
+    if (controller.status == SessionStatus.running) {
+      _sessionStartedAt = this.openedAt;
+    }
+    controller.statusStream.listen((status) {
+      if (status == SessionStatus.running) {
+        if (_sessionStartedAt == null || _sessionEndedAt != null) {
+          _sessionStartedAt = now();
+          _sessionEndedAt = null;
+        }
+      } else if (_sessionStartedAt != null) {
+        _sessionEndedAt ??= now();
+      }
+      onStatusChanged?.call();
+    });
+  }
   final String id;
   final SessionController controller;
 
-  /// When the tab was opened: the status bar shows how long it has been.
+  /// The total time includes any gaps between connections in this tab.
   final DateTime openedAt;
+  DateTime? _sessionStartedAt;
+  DateTime? _sessionEndedAt;
+
+  /// Time spent in the current connection, frozen at its end until reconnect.
+  Duration? sessionDurationAt(DateTime now) {
+    final start = _sessionStartedAt;
+    return start == null ? null : (_sessionEndedAt ?? now).difference(start);
+  }
 
   /// The saved connection this tab was opened from, so the tree can show
   /// which connections are open. Null for quick connections, until one is
@@ -1743,6 +1773,7 @@ class AppState extends ChangeNotifier {
       id: '${conn.id}-${DateTime.now().microsecondsSinceEpoch}-${_tabSerial++}',
       controller: controller,
       connectionId: conn.id,
+      onStatusChanged: notifyListeners,
     );
     if (controller is PtySessionController) {
       controller.onDeviceDetected = (kind) => _deviceDetected(conn.id, kind);
@@ -1767,7 +1798,6 @@ class AppState extends ChangeNotifier {
     tabs.add(tab);
     homeShown = false;
     countOpened();
-    controller.statusStream.listen((_) => notifyListeners());
     return tab;
   }
 
@@ -1961,22 +1991,10 @@ class AppState extends ChangeNotifier {
   /// Windows, a /dev path on macOS.
   void openSerial({required String port, int baud = SerialSessionController.defaultBaud}) {
     final controller = SerialSessionController(port: port, baud: baud);
-    final tab = OpenTab(id: 'serial-${DateTime.now().microsecondsSinceEpoch}-${_tabSerial++}', controller: controller);
-    tabs.add(tab);
-    homeShown = false;
-    countOpened();
-    activeTabIndex = tabs.length - 1;
-    paneLayout = PaneLeaf(tab.id);
-    activeGroupId = null;
-    notifyListeners();
-    controller.statusStream.listen((_) => notifyListeners());
-  }
-
-  void openBlankHostOnly({required String host, required int port}) {
-    final controller = PtySessionController(host: host, port: port);
     final tab = OpenTab(
-      id: 'blank-${DateTime.now().microsecondsSinceEpoch}-${_tabSerial++}',
+      id: 'serial-${DateTime.now().microsecondsSinceEpoch}-${_tabSerial++}',
       controller: controller,
+      onStatusChanged: notifyListeners,
     );
     tabs.add(tab);
     homeShown = false;
@@ -1985,7 +2003,22 @@ class AppState extends ChangeNotifier {
     paneLayout = PaneLeaf(tab.id);
     activeGroupId = null;
     notifyListeners();
-    controller.statusStream.listen((_) => notifyListeners());
+  }
+
+  void openBlankHostOnly({required String host, required int port}) {
+    final controller = PtySessionController(host: host, port: port);
+    final tab = OpenTab(
+      id: 'blank-${DateTime.now().microsecondsSinceEpoch}-${_tabSerial++}',
+      controller: controller,
+      onStatusChanged: notifyListeners,
+    );
+    tabs.add(tab);
+    homeShown = false;
+    countOpened();
+    activeTabIndex = tabs.length - 1;
+    paneLayout = PaneLeaf(tab.id);
+    activeGroupId = null;
+    notifyListeners();
   }
 
   // ---- Split groups ----

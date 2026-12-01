@@ -194,7 +194,7 @@ void main() {
       expect(SessionStatusBar.durationLabel(const Duration(minutes: 125)), '2 h 5 min');
     });
 
-    testWidgets('shows the protocol, the address with a port that is not the usual one, and the time',
+    testWidgets('copies the SSH endpoint in use even after the saved port changes',
         (tester) async {
       final app = AppState();
       await app.ready;
@@ -203,6 +203,7 @@ void main() {
       final s = PtySessionController(host: c.host, port: c.port, startImmediately: false);
       final opened = DateTime(2026, 1, 1, 10);
       final tab = OpenTab(id: 't', controller: s, connectionId: c.id, openedAt: opened);
+      c.port = 22;
       await tester.pumpWidget(ChangeNotifierProvider.value(
         value: app,
         child: MaterialApp(
@@ -213,7 +214,8 @@ void main() {
       ));
       expect(find.text('SSH'), findsOneWidget);
       expect(find.text('192.0.2.10:2222'), findsOneWidget);
-      expect(find.text('42 min'), findsOneWidget);
+      expect(find.text('Session: —'), findsOneWidget);
+      expect(find.text('Total: 42 min'), findsOneWidget);
 
       String? copied;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
@@ -226,6 +228,60 @@ void main() {
       expect(copied, '192.0.2.10:2222');
       await tester.pumpWidget(const SizedBox());
       s.dispose();
+    });
+
+    testWidgets('shows Telnet and freezes session time until a reconnect, including offscreen',
+        (tester) async {
+      final opened = DateTime(2026, 1, 1, 10);
+      var now = opened;
+      final session = PtySessionController(
+        host: '2001:db8::10',
+        port: 23,
+        protocol: ConnectionProtocol.telnet,
+        startImmediately: false,
+      );
+      addTearDown(session.dispose);
+      final tab = OpenTab(id: 'telnet', controller: session, clock: () => now);
+      Future<void> showStatus({double? width}) => tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: SizedBox(
+          width: width,
+          child: SessionStatusBar(tab: tab, now: () => now),
+        )),
+      ));
+
+      now = opened.add(const Duration(minutes: 2));
+      session.debugSetStatus(SessionStatus.running);
+      await tester.pump();
+      now = opened.add(const Duration(minutes: 12));
+      await showStatus();
+      expect(find.text('Telnet'), findsOneWidget);
+      expect(find.text('[2001:db8::10]:23'), findsOneWidget);
+      expect(find.text('Session: 10 min'), findsOneWidget);
+      expect(find.text('Total: 12 min'), findsOneWidget);
+
+      session.debugSetStatus(SessionStatus.closed);
+      await tester.pump();
+      now = opened.add(const Duration(minutes: 17));
+      await tester.pump(const Duration(seconds: 30));
+      expect(find.text('Session: 10 min'), findsOneWidget);
+      expect(find.text('Total: 17 min'), findsOneWidget);
+
+      // The tab tracks connection changes even when its status bar is gone.
+      await tester.pumpWidget(const SizedBox());
+      session.debugSetStatus(SessionStatus.starting);
+      await tester.pump();
+      now = opened.add(const Duration(minutes: 18));
+      session.debugSetStatus(SessionStatus.running);
+      await tester.pump();
+      now = opened.add(const Duration(minutes: 21));
+      await showStatus();
+      expect(find.text('Session: 3 min'), findsOneWidget);
+      expect(find.text('Total: 21 min'), findsOneWidget);
+
+      await showStatus(width: 120);
+      expect(find.text('Session: 3 min'), findsOneWidget);
+      expect(find.text('Total: 21 min'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
