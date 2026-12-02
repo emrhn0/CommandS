@@ -573,6 +573,8 @@ const turkish = <String, String>{
   'The old key could not be removed: {error}': 'Eski anahtar silinemedi: {error}',
   'No results': 'Sonuç yok',
   'Search in terminal': 'Terminalde ara',
+  'Scroll to top': 'En üste git',
+  'Scroll to bottom': 'En alta git',
   'Previous': 'Önceki',
   'Next': 'Sonraki',
   'Close search (Esc)': 'Aramayı kapat (Esc)',

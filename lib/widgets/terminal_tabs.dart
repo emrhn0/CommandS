@@ -1911,6 +1911,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
     final terminal = EdgeHoverScrollbar(
       controller: _scroll,
       color: app.terminalForeground,
+      showScrollJumps: true,
       // Focus moves on pointer-down, outside the gesture arena. A tap
       // recognizer here competed with TerminalView's own tap, double-tap and
       // the drag-select recognizers, so switching panes of a split by
