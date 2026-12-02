@@ -266,6 +266,14 @@ void main() {
       tools.firstWhere((t) => t['name'] == 'list_connections')['description'],
       contains('device_type'),
     );
+    // A bridge that keeps session_id for itself drops it on the way in, so
+    // an agent must never be offered it: only terminal_id names the tab.
+    for (final name in ['send_command', 'read_output']) {
+      final schema = tools.firstWhere((t) => t['name'] == name)['inputSchema'];
+      expect((schema['properties'] as Map).keys, isNot(contains('session_id')), reason: name);
+      expect(schema['required'], contains('terminal_id'), reason: name);
+    }
+    expect(jsonEncode(tools), isNot(contains('session_id')));
 
     Future<Map<String, dynamic>> call(
       int id,

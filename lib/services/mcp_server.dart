@@ -686,8 +686,9 @@ class McpServer extends ChangeNotifier {
   /// The tab a command or read is for. Named terminal_id: some MCP bridges
   /// (Claude's remote-devices one) keep an argument called session_id for
   /// themselves and never pass it on, which left send_command and
-  /// read_output unusable. session_id is still read when it arrives. The
-  /// error names the arguments that did arrive (never their values).
+  /// read_output unusable. session_id is still read when it arrives, but
+  /// the schemas leave it out: an agent that saw it there sent it, and the
+  /// bridge dropped it again. The error names the arguments that did arrive (never their values).
   static String _terminalId(Map<String, dynamic> args) {
     for (final key in const ['terminal_id', 'session_id', 'sessionId', 'terminalId']) {
       final value = args[key];
@@ -728,7 +729,7 @@ class McpServer extends ChangeNotifier {
     },
     {
       'name': 'list_sessions',
-      'description': 'List open SSH sessions created through MCP for still-allowed connections. Returns terminal_id (also given as session_id), connection_id and terminal status. Use terminal_id to resume. A running terminal may still be waiting for login or MFA; check read_output before sending commands.',
+      'description': 'List open SSH sessions created through MCP for still-allowed connections. Returns terminal_id, connection_id and terminal status. Use terminal_id to resume. A running terminal may still be waiting for login or MFA; check read_output before sending commands.',
       'inputSchema': {'type': 'object', 'properties': <String, Object>{}},
     },
     {
@@ -785,7 +786,7 @@ class McpServer extends ChangeNotifier {
     },
     {
       'name': 'open_connection',
-      'description': 'Return a terminal_id (also given as session_id) for a saved SSH connection, to pass to send_command and read_output. Reuses an open MCP tab for that connection, including one waiting for login, or opens a tab if needed. Use list_sessions to select a specific tab or new_session to open a separate one.',
+      'description': 'Return a terminal_id for a saved SSH connection, to pass to send_command and read_output. Reuses an open MCP tab for that connection, including one waiting for login, or opens a tab if needed. Use list_sessions to select a specific tab or new_session to open a separate one.',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -802,7 +803,6 @@ class McpServer extends ChangeNotifier {
         'type': 'object',
         'properties': {
           'terminal_id': {'type': 'string', 'description': 'From open_connection or list_sessions.'},
-          'session_id': {'type': 'string', 'description': 'The same id under its older name; use terminal_id.'},
           'command': {'type': 'string'},
         },
         'required': ['terminal_id', 'command'],
@@ -815,7 +815,6 @@ class McpServer extends ChangeNotifier {
         'type': 'object',
         'properties': {
           'terminal_id': {'type': 'string', 'description': 'From open_connection or list_sessions.'},
-          'session_id': {'type': 'string', 'description': 'The same id under its older name; use terminal_id.'},
           'cursor': {'type': 'integer', 'minimum': 0},
         },
         'required': ['terminal_id'],
