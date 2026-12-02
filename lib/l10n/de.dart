@@ -446,6 +446,14 @@ const german = <String, String>{
   'Lets a connected agent open saved SSH connections, send commands, and read terminal output.':
       'Erlaubt einem verbundenen Agenten, gespeicherte SSH-Verbindungen zu öffnen, Befehle zu senden und die Terminalausgabe zu lesen.',
   'MCP server URL': 'MCP-Server-URL',
+  'Copy MCP server URL': 'MCP-Server-URL kopieren',
+  'Add to {client}': 'Zu {client} hinzufügen',
+  'Added to {client}. Restart the client to load it.':
+      'Zu {client} hinzugefügt. Starten Sie den Client neu, um die Einstellung zu laden.',
+  'Could not add to {client}': 'Hinzufügen zu {client} fehlgeschlagen',
+  'Install the client CLI or check for an existing CommandS entry, then run this command locally.':
+      'Installieren Sie das CLI des Clients oder prüfen Sie, ob bereits ein CommandS-Eintrag existiert. Führen Sie dann diesen Befehl lokal aus.',
+  'Copy command': 'Befehl kopieren',
   'MCP server port': 'MCP-Serverport',
   'Change port': 'Port ändern',
   'Enter a port from 1 to 65535.': 'Gib einen Port zwischen 1 und 65535 ein.',

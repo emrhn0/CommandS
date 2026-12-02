@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../app_version.dart';
 import '../providers/app_state.dart';
 import '../services/feedback_service.dart';
+import '../services/mcp_client_setup.dart';
 import '../services/mcp_server.dart';
 import '../services/open_path.dart';
 import '../services/session_log.dart';
@@ -362,8 +364,63 @@ class _SessionLogSettingsState extends State<_SessionLogSettings> {
   }
 }
 
-class _McpPanel extends StatelessWidget {
+class _McpPanel extends StatefulWidget {
   const _McpPanel();
+
+  @override
+  State<_McpPanel> createState() => _McpPanelState();
+}
+
+class _McpPanelState extends State<_McpPanel> {
+  bool _adding = false;
+
+  Future<void> _copy(String value) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (mounted) _showMessage(tr('Copied'));
+  }
+
+  void _showMessage(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _addClient(McpClient client, McpServer server, String url) async {
+    if (_adding) return;
+    setState(() => _adding = true);
+    try {
+      final added = await client.add(url);
+      if (!mounted || server.url != url) return;
+      final values = {'client': client.displayName};
+      if (added) {
+        _showMessage(tr('Added to {client}. Restart the client to load it.', values));
+        return;
+      }
+      final command = client.command(url);
+      final copy = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(tr('Could not add to {client}', values)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(tr('Install the client CLI or check for an existing CommandS entry, then run this command locally.')),
+              const SizedBox(height: 12),
+              SelectableText(command),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Close'))),
+            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Copy command'))),
+          ],
+        ),
+      );
+      if (mounted && copy == true) await _copy(command);
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
+  }
 
   Future<void> _confirmNewUrl(BuildContext context, McpServer server) async {
     final ok = await showDialog<bool>(
@@ -419,7 +476,7 @@ class _McpPanel extends StatelessWidget {
             Text(server.port.toString()),
             const SizedBox(width: 8),
             TextButton(
-              onPressed: () => showDialog<void>(
+              onPressed: _adding ? null : () => showDialog<void>(
                 context: context,
                 builder: (_) => _McpPortDialog(server: server),
               ),
@@ -438,13 +495,30 @@ class _McpPanel extends StatelessWidget {
                 key: const ValueKey('mcp-new-url'),
                 icon: const Icon(Icons.refresh_rounded, size: 16),
                 label: Text(tr('New address')),
-                onPressed: () => _confirmNewUrl(context, server),
+                onPressed: _adding ? null : () => _confirmNewUrl(context, server),
               ),
             ],
           ),
           const SizedBox(height: 8),
           Text(tr('Use this URL directly in ChatGPT Work desktop, or point a Secure MCP Tunnel at it for hosted ChatGPT Work. Keep the URL private.'),
               style: TextStyle(fontSize: 12, color: secondary)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => _copy(url),
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: Text(tr('Copy MCP server URL')),
+              ),
+              for (final client in McpClient.values)
+                OutlinedButton(
+                  onPressed: _adding ? null : () => _addClient(client, server, url),
+                  child: Text(tr('Add to {client}', {'client': client.displayName})),
+                ),
+            ],
+          ),
         ],
         if (server.gateway case final AppMcpGateway gateway) ...[
           const SizedBox(height: 20),
