@@ -9,6 +9,7 @@ import 'package:xterm/xterm.dart';
 import '../models/models.dart';
 import '../app_version.dart';
 import '../l10n/strings.dart';
+import 'app_terminal.dart';
 import 'device_detect.dart';
 import 'enable_prompt_watcher.dart';
 import 'host_keys.dart';
@@ -67,7 +68,7 @@ class PtySessionController implements TerminalSessionController {
        _password = password,
        // ignore: prefer_initializing_formals
        _enablePassword = enablePassword {
-    terminal = Terminal(maxLines: 10000);
+    terminal = AppTerminal(maxLines: 10000);
     terminal.onOutput = _onKeyboard;
     terminal.onResize = (w, h, pw, ph) {
       _pty?.resize(h, w);

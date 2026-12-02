@@ -303,7 +303,7 @@ void main() {
     expect(await call(8, 'open_connection', {
       'connection_id': 'device-01',
       'new_session': true,
-    }), {'session_id': 'session-02'});
+    }), {'terminal_id': 'session-02', 'session_id': 'session-02'});
     final (_, invalidOpen) = await _request(url, {
       'jsonrpc': '2.0',
       'id': 9,
@@ -327,6 +327,24 @@ void main() {
     expect(output['output'], 'ok');
     expect(output['cursor'], 7);
     expect(output['device_type'], 'Palo Alto');
+
+    // A bridge that keeps session_id for itself: terminal_id carries the id.
+    expect((await call(10, 'send_command', {'terminal_id': 'session-01', 'command': 'show clock'}))['cursor'], 5);
+    expect(gateway.sent, 'show clock');
+    expect((await call(11, 'read_output', {'terminal_id': 'session-01'}))['output'], 'ok');
+    final (_, missing) = await _request(url, {
+      'jsonrpc': '2.0',
+      'id': 12,
+      'method': 'tools/call',
+      'params': {
+        'name': 'read_output',
+        'arguments': {'cursor': 0},
+      },
+    });
+    final error = missing!['result']['content'][0]['text'] as String;
+    expect(missing['result']['isError'], isTrue);
+    expect(error, contains('terminal_id is required'));
+    expect(error, contains('Arguments received: cursor.'), reason: 'names what arrived, to see what a bridge dropped');
   });
 
   test('secret path and foreign Origin cannot call tools', () async {
@@ -543,7 +561,7 @@ void main() {
       expect(app.tabs, hasLength(2));
       expect(session, isNot(app.tabs.first.id));
       expect(gateway.listSessions(), [
-        {'session_id': session, 'connection_id': alias, 'status': 'starting'},
+        {'terminal_id': session, 'session_id': session, 'connection_id': alias, 'status': 'starting'},
       ]);
 
       final controller = app.tabs.last.controller as PtySessionController;

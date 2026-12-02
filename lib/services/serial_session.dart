@@ -10,6 +10,7 @@ import 'package:flutter_pty/flutter_pty.dart';
 import 'package:win32/win32.dart';
 import 'package:xterm/xterm.dart';
 
+import 'app_terminal.dart';
 import 'session_controller.dart';
 
 /// What the quick connect box was given for a serial console: `3` is COM3
@@ -48,7 +49,7 @@ class SerialSessionController implements TerminalSessionController {
     this.baud = defaultBaud,
     @visibleForTesting this.configurePort = true,
   }) {
-    terminal = Terminal(maxLines: 10000);
+    terminal = AppTerminal(maxLines: 10000);
     terminal.onOutput = (data) => _send(Uint8List.fromList(utf8.encode(data)));
     terminal.onResize = (w, h, pw, ph) => _pty?.resize(h, w);
     _start();

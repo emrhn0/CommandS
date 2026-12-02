@@ -177,6 +177,7 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
         if (allowed[entry.value.connectionId] case final connection?
             when entry.value.matches(connection))
           {
+            'terminal_id': entry.key,
             'session_id': entry.key,
             'connection_id': aliasOf(connection.id)!,
             'status': entry.value.controller.status.name,
@@ -646,17 +647,16 @@ class McpServer extends ChangeNotifier {
           if (newSession is! bool) {
             throw ArgumentError('new_session must be a boolean.');
           }
-          value = {
-            'session_id': await gateway.openConnection(
-              _string(args, 'connection_id'),
-              newSession: newSession,
-            ),
-          };
+          final id = await gateway.openConnection(
+            _string(args, 'connection_id'),
+            newSession: newSession,
+          );
+          value = {'terminal_id': id, 'session_id': id};
           break;
         case 'send_command':
           value = {
             'cursor': await gateway.sendCommand(
-              _string(args, 'session_id'),
+              _terminalId(args),
               _string(args, 'command'),
             ),
           };
@@ -664,7 +664,7 @@ class McpServer extends ChangeNotifier {
         case 'read_output':
           final cursor = args['cursor'] ?? 0;
           if (cursor is! int) throw ArgumentError('cursor must be an integer.');
-          value = gateway.readOutput(_string(args, 'session_id'), cursor);
+          value = gateway.readOutput(_terminalId(args), cursor);
           break;
         default:
           throw ArgumentError('Unknown tool.');
@@ -681,6 +681,20 @@ class McpServer extends ChangeNotifier {
       throw ArgumentError('$key is required.');
     }
     return value;
+  }
+
+  /// The tab a command or read is for. Named terminal_id: some MCP bridges
+  /// (Claude's remote-devices one) keep an argument called session_id for
+  /// themselves and never pass it on, which left send_command and
+  /// read_output unusable. session_id is still read when it arrives. The
+  /// error names the arguments that did arrive (never their values).
+  static String _terminalId(Map<String, dynamic> args) {
+    for (final key in const ['terminal_id', 'session_id', 'sessionId', 'terminalId']) {
+      final value = args[key];
+      if (value is String && value.isNotEmpty) return value;
+    }
+    final got = args.keys.isEmpty ? 'none' : args.keys.join(', ');
+    throw ArgumentError('terminal_id is required (the id from open_connection or list_sessions). Arguments received: $got.');
   }
 
   static Map<String, Object?> _toolResult(String text, {bool error = false}) =>
@@ -714,7 +728,7 @@ class McpServer extends ChangeNotifier {
     },
     {
       'name': 'list_sessions',
-      'description': 'List open SSH sessions created through MCP for still-allowed connections. Returns session_id, connection_id and terminal status. Use session_id to resume. A running terminal may still be waiting for login or MFA; check read_output before sending commands.',
+      'description': 'List open SSH sessions created through MCP for still-allowed connections. Returns terminal_id (also given as session_id), connection_id and terminal status. Use terminal_id to resume. A running terminal may still be waiting for login or MFA; check read_output before sending commands.',
       'inputSchema': {'type': 'object', 'properties': <String, Object>{}},
     },
     {
@@ -771,7 +785,7 @@ class McpServer extends ChangeNotifier {
     },
     {
       'name': 'open_connection',
-      'description': 'Return a usable MCP session ID for a saved SSH connection. Reuses an open MCP tab for that connection, including one waiting for login, or opens a tab if needed. Use list_sessions to select a specific tab or new_session to open a separate one.',
+      'description': 'Return a terminal_id (also given as session_id) for a saved SSH connection, to pass to send_command and read_output. Reuses an open MCP tab for that connection, including one waiting for login, or opens a tab if needed. Use list_sessions to select a specific tab or new_session to open a separate one.',
       'inputSchema': {
         'type': 'object',
         'properties': {
@@ -787,10 +801,11 @@ class McpServer extends ChangeNotifier {
       'inputSchema': {
         'type': 'object',
         'properties': {
-          'session_id': {'type': 'string'},
+          'terminal_id': {'type': 'string', 'description': 'From open_connection or list_sessions.'},
+          'session_id': {'type': 'string', 'description': 'The same id under its older name; use terminal_id.'},
           'command': {'type': 'string'},
         },
-        'required': ['session_id', 'command'],
+        'required': ['terminal_id', 'command'],
       },
     },
     {
@@ -799,10 +814,11 @@ class McpServer extends ChangeNotifier {
       'inputSchema': {
         'type': 'object',
         'properties': {
-          'session_id': {'type': 'string'},
+          'terminal_id': {'type': 'string', 'description': 'From open_connection or list_sessions.'},
+          'session_id': {'type': 'string', 'description': 'The same id under its older name; use terminal_id.'},
           'cursor': {'type': 'integer', 'minimum': 0},
         },
-        'required': ['session_id'],
+        'required': ['terminal_id'],
       },
     },
   ];

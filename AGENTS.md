@@ -146,6 +146,13 @@ Do not "simplify" these without reading why.
 - **Typing into several sessions** (the tick on a split pane's bar) repeats
   only what the keyboard types or pastes (`PtySessionController.onTyped`),
   never what an agent sends through MCP (`sendInput`).
+- **Terminals are `AppTerminal`**, xterm.dart's with two fixes: SGR 22
+  turns bold off too, and leaving the alternate screen (`?1049l`) restores
+  the saved cursor and style. Without them a pager stopped with Ctrl+C left
+  all later text bold.
+- **MCP tools take the tab id as `terminal_id`.** Some connectors keep an
+  argument named `session_id` for themselves and never pass it on;
+  `session_id` is still accepted.
 - **Terminal output is batched** (about one flush per 16 ms) and decoded as one
   UTF-8 stream. Drawing every chunk made busy sessions stutter.
 - **Keyboard** behaves as in PuTTY.
