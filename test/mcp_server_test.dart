@@ -580,7 +580,7 @@ void main() {
       expect(app.tabs, hasLength(2));
     });
 
-    test('explicit opens create a second session and dead tabs are skipped', () async {
+    test('explicit opens create a second session and live tabs take precedence', () async {
       await gateway.setAllowed('c1', true);
       final alias = gateway.aliasOf('c1')!;
       final original = await gateway.openConnection(alias);
@@ -596,10 +596,50 @@ void main() {
 
       app.closeTab(1);
       expect(gateway.listSessions(), isEmpty);
+      expect(await gateway.openConnection(alias), original);
+      expect(app.tabs.single.controller, same(controller));
+
+      app.closeTab(0);
       final replacement = await gateway.openConnection(alias);
       expect(replacement, isNot(isIn([original, extra])));
       expect(gateway.listSessions().single['session_id'], replacement);
     });
+
+    for (final status in [SessionStatus.closed, SessionStatus.error]) {
+      test('parallel opens reconnect a tab in ${status.name} state', () async {
+        // Stay at the local login prompt. The test needs no remote SSH host.
+        app.connections[0].username = '';
+        await gateway.setAllowed('c1', true);
+        final alias = gateway.aliasOf('c1')!;
+        final id = await gateway.openConnection(alias);
+        final tab = app.tabs.single;
+        final controller = tab.controller as PtySessionController;
+        controller.debugReceiveOutput('previous output\r\n');
+        final cursor = gateway.readOutput(id, 0)['cursor'] as int;
+        controller.debugSetStatus(status);
+        if (status == SessionStatus.error) {
+          controller.lastError = 'Previous connection error';
+        }
+        final statuses = <SessionStatus>[];
+        final subscription = controller.statusStream.listen(statuses.add);
+        addTearDown(subscription.cancel);
+
+        expect(await Future.wait([
+          gateway.openConnection(alias),
+          gateway.openConnection(alias),
+        ]), [id, id]);
+        expect(app.tabs.single, same(tab));
+        expect(gateway.isAgentTab(id), isTrue);
+        expect(gateway.listSessions().single['status'], 'starting');
+        expect(statuses, [SessionStatus.starting]);
+
+        controller.debugReceiveOutput('new output\r\n');
+        final resumed = gateway.readOutput(id, cursor);
+        expect(resumed['output'], 'new output\r\n');
+        expect(resumed, isNot(contains('error')));
+        expect(gateway.readOutput(id, 0)['output'], contains('previous output'));
+      });
+    }
 
     test('different saved connections at the same address use separate tabs', () async {
       app.connections[1] = SavedConnection(

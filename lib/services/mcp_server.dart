@@ -158,12 +158,11 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
   /// Whether a tab was opened by the agent, for the mark on its tab.
   bool isAgentTab(String tabId) => _sessions.containsKey(tabId);
 
-  Iterable<MapEntry<String, _CapturedSession>> get _liveSessions sync* {
+  Iterable<MapEntry<String, _CapturedSession>> get _tabSessions sync* {
     for (final tab in app.tabs) {
       final session = _sessions[tab.id];
       if (session != null &&
-          identical(tab.controller, session.controller) &&
-          session.isOpen) {
+          identical(tab.controller, session.controller)) {
         yield MapEntry(tab.id, session);
       }
     }
@@ -173,9 +172,9 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
   List<Map<String, Object>> listSessions() {
     final allowed = {for (final c in allowedConnections) c.id: c};
     return [
-      for (final entry in _liveSessions)
+      for (final entry in _tabSessions)
         if (allowed[entry.value.connectionId] case final connection?
-            when entry.value.matches(connection))
+            when entry.value.isOpen && entry.value.matches(connection))
           {
             'terminal_id': entry.key,
             'session_id': entry.key,
@@ -189,8 +188,17 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
   Future<String> openConnection(String connectionId, {bool newSession = false}) async {
     final connection = _byAlias(connectionId);
     if (!newSession) {
-      for (final entry in _liveSessions) {
-        if (entry.value.matches(connection)) return entry.key;
+      MapEntry<String, _CapturedSession>? disconnected;
+      for (final entry in _tabSessions) {
+        if (!entry.value.matches(connection)) continue;
+        if (entry.value.isOpen) return entry.key;
+        disconnected ??= entry;
+      }
+      if (disconnected != null) {
+        // Reconnect sets the status to starting before the next request can
+        // arrive. Keep the tab, its capture subscription and output cursor.
+        disconnected.value.controller.reconnect();
+        return disconnected.key;
       }
     }
     // Open and register the tab before yielding to another MCP request.
@@ -786,7 +794,7 @@ class McpServer extends ChangeNotifier {
     },
     {
       'name': 'open_connection',
-      'description': 'Return a terminal_id for a saved SSH connection, to pass to send_command and read_output. Reuses an open MCP tab for that connection, including one waiting for login, or opens a tab if needed. Use list_sessions to select a specific tab or new_session to open a separate one.',
+      'description': 'Return a terminal_id for a saved SSH connection. Reuses a running or starting MCP session first. If only a disconnected MCP tab remains, reconnects it and returns the same terminal_id. Opens a new tab if needed, or when new_session is true. Check read_output for login or MFA before sending commands.',
       'inputSchema': {
         'type': 'object',
         'properties': {

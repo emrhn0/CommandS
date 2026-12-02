@@ -108,6 +108,9 @@ Cursor, or any app that supports MCP servers over HTTP.
 - Clients use the short ID returned by `list_connections` (such as `a4`)
   to open a session. `open_connection` also accepts previously issued
   `DEVICE-…` IDs for connections that are still allowed.
+- `open_connection` reuses an active MCP session or reconnects its open tab
+  after a disconnect, keeping the same `terminal_id`. Pass
+  `new_session: true` to open a separate tab.
 - On network devices, `show` and `display` commands run at once. Every
   other command asks you first.
 - Terminal output is sent to the agent as it is.
