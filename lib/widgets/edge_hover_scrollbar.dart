@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// A thin terminal scroll thumb that appears only near the pane's right edge.
-class TerminalHoverScrollbar extends StatefulWidget {
-  const TerminalHoverScrollbar({
+/// A thin scroll thumb that appears only near the view's right edge.
+class EdgeHoverScrollbar extends StatefulWidget {
+  const EdgeHoverScrollbar({
     super.key,
     required this.controller,
     required this.color,
@@ -14,10 +14,10 @@ class TerminalHoverScrollbar extends StatefulWidget {
   final Widget child;
 
   @override
-  State<TerminalHoverScrollbar> createState() => _TerminalHoverScrollbarState();
+  State<EdgeHoverScrollbar> createState() => _EdgeHoverScrollbarState();
 }
 
-class _TerminalHoverScrollbarState extends State<TerminalHoverScrollbar> {
+class _EdgeHoverScrollbarState extends State<EdgeHoverScrollbar> {
   static const double _edgeWidth = 24;
   bool _nearEdge = false;
 
@@ -54,8 +54,7 @@ class _TerminalHoverScrollbarState extends State<TerminalHoverScrollbar> {
             crossAxisMargin: 3,
             // Desktop platforms draw a second, plain scrollbar over any
             // Scrollable on their own (MaterialScrollBehavior); it shared
-            // this same controller, so the pane showed two thumbs. This one
-            // is the only scrollbar the terminal pane should have.
+            // the same controller and would draw a second thumb over this one.
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
               child: widget.child,
