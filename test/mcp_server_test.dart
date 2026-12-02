@@ -6,6 +6,7 @@ import 'package:commands/providers/app_state.dart';
 import 'package:commands/models/models.dart';
 import 'package:commands/screens/settings_screen.dart';
 import 'package:commands/services/mcp_catalog.dart';
+import 'package:commands/services/mcp_client_setup.dart';
 import 'package:commands/services/storage_service.dart';
 import 'package:commands/services/pty_session.dart';
 import 'package:flutter/material.dart';
@@ -821,6 +822,85 @@ void main() {
     expect(dialog, findsNothing);
     expect(find.text(port.toString()), findsOneWidget);
     expect(find.text(server.url!), findsOneWidget);
+  });
+
+  testWidgets('Settings copies the MCP URL and adds it to local clients', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const windowChannel = MethodChannel('window_manager');
+    messenger.setMockMethodCallHandler(windowChannel, (call) async => call.method.startsWith('is') ? false : null);
+    String? clipboard;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') clipboard = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    final run = McpClient.run;
+    final commands = <List<String>>[];
+    var claudeInstalled = false;
+    McpClient.run = (executable, arguments, {runInShell = false}) async {
+      commands.add([executable, ...arguments]);
+      if (executable == 'claude' && !claudeInstalled) {
+        throw const ProcessException('claude', [], 'Executable unavailable');
+      }
+      return ProcessResult(1, 0, '', '');
+    };
+    addTearDown(() {
+      McpClient.run = run;
+      messenger.setMockMethodCallHandler(windowChannel, null);
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+    tester.view.physicalSize = const Size(1100, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    final server = McpServer(_FakeGateway(), port: 0);
+    addTearDown(app.dispose);
+    addTearDown(server.dispose);
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<AppState>.value(value: app),
+        ChangeNotifierProvider<McpServer>.value(value: server),
+      ],
+      child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.privacy)),
+    ));
+    await tester.pumpAndSettle();
+
+    final copy = find.text('Copy MCP server URL');
+    final codex = find.text('Add to Codex');
+    final claude = find.text('Add to Claude Code');
+    expect(copy, findsNothing);
+    expect(codex, findsNothing);
+    expect(claude, findsNothing);
+
+    await tester.runAsync(() => server.start(testToken: 'd' * 64));
+    await tester.pumpAndSettle();
+    final original = server.url!;
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(clipboard, original);
+
+    await tester.tap(codex);
+    await tester.pumpAndSettle();
+    expect(commands.single, ['codex', 'mcp', 'add', 'commands', '--url', original]);
+    expect(find.text('Added to Codex. Restart the client to load it.'), findsOneWidget);
+
+    await tester.runAsync(server.regenerateUrl);
+    await tester.pumpAndSettle();
+    final rotated = server.url!;
+    expect(rotated, isNot(original));
+    await tester.tap(claude);
+    await tester.pumpAndSettle();
+    expect(commands.last, ['claude', 'mcp', 'add', '--transport', 'http', '--scope', 'user', 'commands', rotated]);
+    expect(find.text('Could not add to Claude Code'), findsOneWidget);
+    await tester.tap(find.text('Copy command'));
+    await tester.pumpAndSettle();
+    expect(clipboard, commands.last.join(' '));
+
+    claudeInstalled = true;
+    await tester.tap(claude);
+    await tester.pumpAndSettle();
+    expect(find.text('Added to Claude Code. Restart the client to load it.'), findsOneWidget);
+    await tester.runAsync(server.stop);
   });
 
   testWidgets('Settings makes a new MCP address after asking', (tester) async {

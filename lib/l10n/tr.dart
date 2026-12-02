@@ -444,6 +444,14 @@ const turkish = <String, String>{
   'Lets a connected agent open saved SSH connections, send commands, and read terminal output.':
       'Bağlı bir ajanın kayıtlı SSH bağlantılarını açmasına, komut göndermesine ve terminal çıktısını okumasına izin verir.',
   'MCP server URL': 'MCP sunucu adresi',
+  'Copy MCP server URL': 'MCP sunucu adresini kopyala',
+  'Add to {client}': '{client} istemcisine ekle',
+  'Added to {client}. Restart the client to load it.':
+      '{client} istemcisine eklendi. Ayarı yüklemek için istemciyi yeniden başlatın.',
+  'Could not add to {client}': '{client} istemcisine eklenemedi',
+  'Install the client CLI or check for an existing CommandS entry, then run this command locally.':
+      'İstemcinin komut satırı aracını kurun veya mevcut CommandS kaydını kontrol edin, ardından bu komutu bilgisayarınızda çalıştırın.',
+  'Copy command': 'Komutu kopyala',
   'MCP server port': 'MCP sunucu portu',
   'Change port': 'Portu değiştir',
   'Enter a port from 1 to 65535.': '1 ile 65535 arasında bir port girin.',
