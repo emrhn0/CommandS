@@ -577,6 +577,8 @@ const german = <String, String>{
   'The old key could not be removed: {error}': 'Der alte Schlüssel konnte nicht entfernt werden: {error}',
   'No results': 'Keine Treffer',
   'Search in terminal': 'Im Terminal suchen',
+  'Scroll to top': 'Nach oben springen',
+  'Scroll to bottom': 'Nach unten springen',
   'Previous': 'Vorheriger',
   'Next': 'Nächster',
   'Close search (Esc)': 'Suche schließen (Esc)',
