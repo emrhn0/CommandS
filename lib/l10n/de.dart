@@ -635,6 +635,7 @@ const german = <String, String>{
   '↑ ↓ to choose · Enter to run · Esc to close': '↑ ↓ auswählen · Enter ausführen · Esc schließen',
   'Open command palette': 'Befehlspalette öffnen',
   'Open settings': 'Einstellungen öffnen',
+  'Toggle sidebar': 'Seitenleiste ein-/ausblenden',
   'Copy current connection name': 'Namen der aktuellen Verbindung kopieren',
   'Copy current host address': 'Aktuelle Hostadresse kopieren',
   'Copy current host password': 'Aktuelles Hostpasswort kopieren',

@@ -9,6 +9,7 @@ enum AppCommandId {
   palette,
   quickSearch,
   settings,
+  toggleSidebar,
   copyName,
   copyAddress,
   copyPassword,
@@ -62,6 +63,12 @@ class AppCommand {
       'Type current host password',
       _keyboard,
     ),
+    AppCommand(
+      AppCommandId.toggleSidebar,
+      'Toggle sidebar',
+      Icons.view_sidebar_outlined,
+      defaultHotkey: Hotkey(LogicalKeyboardKey.keyB, control: true, shift: true),
+    ),
   ];
 
   static const _icons = Icons.terminal;
@@ -92,8 +99,9 @@ class Hotkey {
 
   bool get hasModifier => control || alt || meta;
 
-  bool matches(KeyEvent event, HardwareKeyboard keyboard) {
-    if (event is! KeyDownEvent || event.logicalKey != key) return false;
+  bool matches(KeyEvent event, HardwareKeyboard keyboard, {bool includeRepeats = false}) {
+    final pressesKey = event is KeyDownEvent || (includeRepeats && event is KeyRepeatEvent);
+    if (!pressesKey || event.logicalKey != key) return false;
     if (keyboard.isShiftPressed != shift || keyboard.isAltPressed != alt) return false;
     if (keyboard.isControlPressed == control && keyboard.isMetaPressed == meta) return true;
     // On a Mac, Cmd does what Ctrl does elsewhere: Cmd+K searches, as it

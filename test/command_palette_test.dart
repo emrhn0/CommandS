@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:commands/models/models.dart';
 import 'package:commands/providers/app_state.dart';
 import 'package:commands/screens/home_screen.dart';
@@ -12,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xterm/xterm.dart' show TerminalView;
 
 class _RecordingSession extends PtySessionController {
   _RecordingSession(String host) : super(host: host, port: 22, startImmediately: false);
@@ -30,6 +33,18 @@ void main() {
           const MethodChannel('window_manager'),
           (call) async => call.method == 'isMaximized' ? false : null,
         );
+  });
+
+  test('an existing custom hotkey takes priority over the sidebar default', () async {
+    const key = Hotkey(LogicalKeyboardKey.keyB, control: true, shift: true);
+    SharedPreferences.setMockInitialValues({
+      'commands.hotkeys': jsonEncode({'settings': key.encode()}),
+    });
+    final app = AppState();
+    await app.ready;
+    addTearDown(app.dispose);
+    expect(app.hotkeyFor(AppCommandId.settings), key);
+    expect(app.hotkeyFor(AppCommandId.toggleSidebar), isNull);
   });
 
   testWidgets('hotkeys persist, can be removed, and reject conflicts', (
@@ -179,6 +194,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('Toggle sidebar'), findsOneWidget);
+    expect(find.text('Ctrl + Shift + B'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('hotkey-edit-copyAddress')));
     await tester.pumpAndSettle();
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -193,6 +210,59 @@ void main() {
     );
     expect(find.text('Ctrl + Alt + H'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
+    app.dispose();
+  });
+
+  testWidgets('sidebar hotkey toggles with terminal focus and leaves Ctrl+B to SSH', (tester) async {
+    tester.view.physicalSize = const Size(1000, 650);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    await app.ready;
+    final sent = <String>[];
+    final session = PtySessionController(
+      host: '192.0.2.10',
+      port: 22,
+      startImmediately: false,
+    )..writeOverride = sent.add;
+    app.tabs.add(OpenTab(id: 'device', controller: session));
+    app.activeTabIndex = 0;
+    app.paneLayout = const PaneLeaf('device');
+    session.debugSetStatus(SessionStatus.running);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: MaterialApp(theme: AppTheme.light(), home: const HomeScreen()),
+    ));
+    await tester.pump();
+    await tester.tap(find.byType(TerminalView));
+    await tester.pump();
+
+    const ctrl = LogicalKeyboardKey.controlLeft;
+    const shift = LogicalKeyboardKey.shiftLeft;
+    const b = LogicalKeyboardKey.keyB;
+    await tester.sendKeyDownEvent(ctrl);
+    await tester.sendKeyEvent(b);
+    expect(sent, ['\x02']);
+    expect(app.sidebarVisible, isTrue);
+
+    await tester.sendKeyDownEvent(shift);
+    await tester.sendKeyDownEvent(b);
+    await tester.pumpAndSettle();
+    expect(app.sidebarVisible, isFalse);
+    expect(await SharedPreferences.getInstance().then((p) => p.getBool('commands.sidebarVisible')), isFalse);
+    await tester.sendKeyRepeatEvent(b);
+    await tester.pump();
+    expect(app.sidebarVisible, isFalse, reason: 'one toggle per press');
+    await tester.sendKeyUpEvent(b);
+    await tester.sendKeyEvent(b);
+    await tester.sendKeyUpEvent(shift);
+    await tester.sendKeyUpEvent(ctrl);
+    await tester.pumpAndSettle();
+    expect(app.sidebarVisible, isTrue);
+    expect(sent, ['\x02'], reason: 'the sidebar shortcut stays local');
+    expect(app.tabs.single.controller, same(session));
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
     app.dispose();
   });
 

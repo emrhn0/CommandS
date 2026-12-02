@@ -330,7 +330,16 @@ class AppState extends ChangeNotifier {
 
   Hotkey? hotkeyFor(AppCommandId id) {
     final override = _commandHotkeys[id];
-    return override == null ? AppCommand.of(id).defaultHotkey : Hotkey.decode(override);
+    if (override != null) return Hotkey.decode(override);
+    final fallback = AppCommand.of(id).defaultHotkey;
+    // Before the sidebar command existed, its default could have been used
+    // as a custom binding for another command.
+    if (id == AppCommandId.toggleSidebar &&
+        fallback != null &&
+        _commandHotkeys.values.contains(fallback.encode())) {
+      return null;
+    }
+    return fallback;
   }
 
   AppCommandId? commandFor(KeyEvent event, HardwareKeyboard keyboard) {
