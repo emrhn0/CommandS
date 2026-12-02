@@ -50,7 +50,7 @@ void main() {
 
   testWidgets('a connection dropped on a folder moves into it', (tester) async {
     await pumpTree(tester);
-    await tester.tap(find.byIcon(Icons.chevron_right).at(2)); // open CHARLIE
+    await tester.tap(find.byIcon(Icons.chevron_right).at(1)); // open CHARLIE (BRAVO is empty: no chevron)
     await tester.pumpAndSettle();
     await drag(tester, tester.getCenter(find.text('DEVICE-01')), tester.getCenter(find.text('BRAVO')));
     expect(app.connections.single.folderId, b.id);
@@ -254,7 +254,7 @@ void main() {
       second = SavedConnection(name: 'DEVICE-02', host: '192.0.2.11', folderId: c.id);
       third = SavedConnection(name: 'DEVICE-03', host: '192.0.2.12', folderId: c.id);
       app.connections.addAll([second, third]);
-      await tester.tap(find.byIcon(Icons.chevron_right).at(2)); // open CHARLIE
+      await tester.tap(find.byIcon(Icons.chevron_right).at(1)); // open CHARLIE (BRAVO is empty: no chevron)
       await tester.pumpAndSettle();
     }
 
@@ -321,7 +321,7 @@ void main() {
 
   testWidgets('pressing a row does not pick it up', (tester) async {
     await pumpTree(tester);
-    await tester.tap(find.byIcon(Icons.chevron_right).at(2)); // open CHARLIE
+    await tester.tap(find.byIcon(Icons.chevron_right).at(1)); // open CHARLIE (BRAVO is empty: no chevron)
     await tester.pumpAndSettle();
     final g = await tester.startGesture(
       tester.getCenter(find.text('DEVICE-01')),
@@ -342,7 +342,7 @@ void main() {
     await pumpTree(tester);
     PtySessionController.checkReachability = false;
     addTearDown(() => PtySessionController.checkReachability = true);
-    await tester.tap(find.byIcon(Icons.chevron_right).at(2)); // open CHARLIE
+    await tester.tap(find.byIcon(Icons.chevron_right).at(1)); // open CHARLIE (BRAVO is empty: no chevron)
     await tester.pumpAndSettle();
     final p = tester.getCenter(find.text('DEVICE-01'));
     // As a real mouse delivers it: frames drawn between every event, and the
@@ -367,7 +367,7 @@ void main() {
 
   testWidgets('picked up and put back on itself, a connection stays in its folder', (tester) async {
     await pumpTree(tester);
-    await tester.tap(find.byIcon(Icons.chevron_right).at(2)); // open CHARLIE
+    await tester.tap(find.byIcon(Icons.chevron_right).at(1)); // open CHARLIE (BRAVO is empty: no chevron)
     await tester.pumpAndSettle();
     final p = tester.getCenter(find.text('DEVICE-01'));
     await drag(tester, p, p + const Offset(30, 4));

@@ -1597,8 +1597,8 @@ class _FolderRowState extends State<_FolderRow> {
       onSecondary: widget.onSecondary,
       onOpen: widget.onOpen,
       // The chevron toggles with a single click, as in Explorer, without
-      // going through selection.
-      expanded: widget.expanded,
+      // going through selection. An empty folder has nothing to open: no chevron.
+      expanded: childCount == 0 ? null : widget.expanded,
       onToggle: widget.onToggle,
       openStatus: widget.openStatus,
       // One filled folder icon, open or not, as in Remote Desktop Manager: the

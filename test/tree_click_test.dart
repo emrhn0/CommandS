@@ -60,6 +60,16 @@ void main() {
     expect(find.text('DEVICE-01'), findsOneWidget);
   });
 
+  testWidgets('an empty folder shows no chevron', (tester) async {
+    await pumpTree(tester);
+    expect(find.byIcon(Icons.chevron_right), findsOneWidget);
+    app.connections.clear();
+    app.folders.add(ConnectionFolder(name: 'CUSTOMER-B'));
+    app.notifyListeners();
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.chevron_right), findsNothing);
+  });
+
   testWidgets('a single click on a connection does not connect; a double click does', (tester) async {
     await pumpTree(tester);
     await tester.tap(find.byIcon(Icons.chevron_right));
