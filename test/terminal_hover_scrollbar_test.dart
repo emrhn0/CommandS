@@ -1,4 +1,4 @@
-import 'package:commands/widgets/terminal_hover_scrollbar.dart';
+import 'package:commands/widgets/edge_hover_scrollbar.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,7 +23,7 @@ void main() {
             child: SizedBox(
               width: 320,
               height: 240,
-              child: TerminalHoverScrollbar(
+              child: EdgeHoverScrollbar(
                 controller: scroll,
                 color: Colors.white,
                 child: TerminalView(terminal, scrollController: scroll),
@@ -38,7 +38,7 @@ void main() {
     expect(scroll.position.maxScrollExtent, greaterThan(0));
 
     final scrollbar = find.byType(RawScrollbar);
-    final rect = tester.getRect(find.byType(TerminalHoverScrollbar));
+    final rect = tester.getRect(find.byType(EdgeHoverScrollbar));
     Color thumbColor() => tester.widget<RawScrollbar>(scrollbar).thumbColor!;
     expect(thumbColor(), Colors.transparent);
 
@@ -84,14 +84,14 @@ void main() {
       MaterialApp(
         // MaterialScrollBehavior wraps every Scrollable in its own Scrollbar
         // on desktop platforms; without suppressing it, the terminal pane
-        // showed both that one and TerminalHoverScrollbar's RawScrollbar
+        // showed both that one and EdgeHoverScrollbar's RawScrollbar
         // stacked on the same controller.
         theme: ThemeData(platform: TargetPlatform.windows),
         home: Scaffold(
           body: SizedBox(
             width: 320,
             height: 240,
-            child: TerminalHoverScrollbar(
+            child: EdgeHoverScrollbar(
               controller: scroll,
               color: Colors.white,
               child: TerminalView(terminal, scrollController: scroll),

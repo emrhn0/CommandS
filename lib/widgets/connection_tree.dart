@@ -13,6 +13,7 @@ import '../theme/app_theme.dart';
 import 'app_dialog.dart';
 import 'context_menu.dart';
 import 'device_icon.dart';
+import 'edge_hover_scrollbar.dart';
 import 'folder_picker.dart';
 import 'folder_style_dialogs.dart';
 import 'new_connection_dialog.dart';
@@ -67,6 +68,7 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
   bool _draggedSincePress = false;
 
   final _scroll = ScrollController();
+  final _filteredScroll = ScrollController();
 
   /// Rows in the tree as last built, and whether a drag is over the empty
   /// space below them (the top-level drop area).
@@ -422,6 +424,7 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
     _revealSource?.revealRequest.removeListener(_onReveal);
     _search.dispose();
     _scroll.dispose();
+    _filteredScroll.dispose();
     _autoScroll?.cancel();
     _hoverExpand?.cancel();
     _flashTimer?.cancel();
@@ -997,11 +1000,10 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
                 ? Colors.transparent
                 : Theme.of(context).colorScheme.primary.withValues(alpha: 0.04),
           ),
-          child: ListView.builder(
+          child: _scrollableRows(
             controller: _scroll,
-            padding: const EdgeInsets.only(bottom: 48),
+            bottomPadding: 48,
             itemCount: rows.length,
-            itemExtent: kTreeRowHeight,
             itemBuilder: (context, i) {
               final row = rows[i];
               return _dragAndDrop(
@@ -1016,6 +1018,23 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
       ),
     );
   }
+
+  Widget _scrollableRows({
+    required ScrollController controller,
+    required double bottomPadding,
+    required int itemCount,
+    required IndexedWidgetBuilder itemBuilder,
+  }) => EdgeHoverScrollbar(
+    controller: controller,
+    color: AppPalette.of(context).text,
+    child: ListView.builder(
+      controller: controller,
+      padding: EdgeInsets.only(bottom: bottomPadding),
+      itemExtent: kTreeRowHeight,
+      itemCount: itemCount,
+      itemBuilder: itemBuilder,
+    ),
+  );
 
   Widget _buildRow(_Row row, List<_Row> rows, Map<String, SessionStatus> openByFolder) {
     if (row.folder != null) {
@@ -1087,10 +1106,10 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
       for (final l in layoutMatches) _Row.layout(l, 0),
       for (final c in matches) _Row.connection(c, 0),
     ];
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 8),
+    return _scrollableRows(
+      controller: _filteredScroll,
+      bottomPadding: 8,
       itemCount: layoutMatches.length + matches.length,
-      itemExtent: kTreeRowHeight,
       itemBuilder: (context, i) {
         if (i < layoutMatches.length) {
           return _LayoutRow(

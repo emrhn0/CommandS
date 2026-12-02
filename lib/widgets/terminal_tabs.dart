@@ -29,7 +29,7 @@ import 'rdp_embed_view.dart';
 import 'split_view_dialog.dart';
 import 'terminal_clipboard.dart';
 import 'terminal_drag_select.dart';
-import 'terminal_hover_scrollbar.dart';
+import 'edge_hover_scrollbar.dart';
 import 'terminal_search.dart';
 import 'quick_search.dart';
 import 'sftp_browser.dart';
@@ -1908,7 +1908,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final style = terminalStyle(family: app.terminalFontFamily, size: app.terminalFontSize);
-    final terminal = TerminalHoverScrollbar(
+    final terminal = EdgeHoverScrollbar(
       controller: _scroll,
       color: app.terminalForeground,
       // Focus moves on pointer-down, outside the gesture arena. A tap
