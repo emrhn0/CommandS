@@ -611,6 +611,7 @@ class PtySessionController implements TerminalSessionController {
   void reconnect() {
     _stopProcess();
     _lineInput = null;
+    lastError = null;
     terminal.write('\r\n');
     _setStatus(SessionStatus.starting);
     _start();
