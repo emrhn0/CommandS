@@ -44,11 +44,13 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted && context.read<AppState>().storageLoadFailed) _offerRestore();
     });
     HardwareKeyboard.instance.addHandler(_onKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_onSidebarKey);
   }
 
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onSidebarKey);
     super.dispose();
   }
 
@@ -60,7 +62,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final keyboard = HardwareKeyboard.instance;
     final app = context.read<AppState>();
     final command = app.commandFor(event, keyboard);
-    if (command == null || !app.canRunCommand(command)) return false;
+    if (command == null || command == AppCommandId.toggleSidebar || !app.canRunCommand(command)) return false;
     if (command == AppCommandId.quickSearch && event.logicalKey == LogicalKeyboardKey.keyK &&
         !keyboard.isShiftPressed) {
       final focused = FocusManager.instance.primaryFocus?.context;
@@ -68,6 +70,29 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     unawaited(_runCommand(command));
     return true;
+  }
+
+  // Catch this key before xterm turns it into input for the remote machine.
+  KeyEventResult _onSidebarKey(KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return KeyEventResult.ignored;
+    }
+    final app = context.read<AppState>();
+    final keyboard = HardwareKeyboard.instance;
+    final hotkey = app.hotkeyFor(AppCommandId.toggleSidebar);
+    if (hotkey?.matches(event, keyboard, includeRepeats: true) != true) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyDownEvent) {
+      if (app.commandFor(event, keyboard) != AppCommandId.toggleSidebar) {
+        return KeyEventResult.ignored;
+      }
+      unawaited(_runCommand(AppCommandId.toggleSidebar));
+    }
+    return KeyEventResult.handled;
   }
 
   Future<void> _runCommand(AppCommandId id) async {
@@ -83,6 +108,8 @@ class _HomeScreenState extends State<HomeScreen> {
         await showQuickSearch(context, at: lastPointerPosition);
       case AppCommandId.settings:
         await showSettings(context);
+      case AppCommandId.toggleSidebar:
+        app.setSidebarVisible(!app.sidebarVisible);
       case AppCommandId.copyName:
         final tab = app.commandTab!;
         await Clipboard.setData(ClipboardData(text: app.commandConnection?.name ?? tab.controller.tabTitle ?? tab.controller.host));

@@ -631,6 +631,7 @@ const turkish = <String, String>{
   '↑ ↓ to choose · Enter to run · Esc to close': '↑ ↓ ile seç · Enter ile çalıştır · Esc ile kapat',
   'Open command palette': 'Komut paletini aç',
   'Open settings': 'Ayarları aç',
+  'Toggle sidebar': 'Kenar çubuğunu aç/kapat',
   'Copy current connection name': 'Geçerli bağlantının adını kopyala',
   'Copy current host address': 'Geçerli sunucu adresini kopyala',
   'Copy current host password': 'Geçerli sunucu parolasını kopyala',
