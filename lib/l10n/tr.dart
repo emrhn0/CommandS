@@ -119,7 +119,7 @@ const turkish = <String, String>{
   'No matching connections': 'Eşleşen bağlantı yok',
   'Open sessions': 'Açık oturum',
   'Open sessions · {n}': 'Açık oturumlar · {n}',
-  'Opened today': 'Bugün açılan',
+  'Time today': 'Bugünkü süre',
   'Search': 'Ara',
   'See the shortcuts': 'Kısayolları gör',
   'Shown on the folder, the folders inside it and the tabs of its connections.': 'Klasörde, içindeki klasörlerde ve bağlantılarının sekmelerinde görünür.',

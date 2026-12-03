@@ -153,7 +153,7 @@ void main() {
     final mark = find.descendant(of: compactBranding, matching: find.byType(AppMark));
     expect(mark, findsOneWidget);
     expect(tester.getTopLeft(mark).dy, greaterThanOrEqualTo(10));
-    // This build's own channel decides the ß.
+    // This build's own channel decides the beta corner.
     expect(find.byKey(const Key('sidebar-beta-mark')),
         buildChannel == ReleaseChannel.beta ? findsOneWidget : findsNothing);
 
@@ -205,25 +205,22 @@ void main() {
   });
 
   for (final dark in [false, true]) {
-    testWidgets("a beta puts a small ß on the mark's corner (${dark ? 'dark' : 'light'})", (tester) async {
-      final theme = dark ? AppTheme.dark() : AppTheme.light();
+    testWidgets("a beta folds the mark's corner with a β, inside the mark (${dark ? 'dark' : 'light'})", (tester) async {
       await tester.pumpWidget(MaterialApp(
-        theme: theme,
+        theme: dark ? AppTheme.dark() : AppTheme.light(),
         home: const Scaffold(body: Center(child: RailBrand(beta: true))),
       ));
       final mark = tester.getRect(find.byType(AppMark));
       final badge = find.byKey(const Key('sidebar-beta-mark'));
-      final rect = tester.getRect(badge);
-      // On the lower right corner, overlapping the mark, and small.
-      expect(rect.right, greaterThan(mark.right));
-      expect(rect.bottom, greaterThan(mark.bottom));
-      expect(rect.left, lessThan(mark.right));
-      expect(rect.top, lessThan(mark.bottom));
-      expect(rect.height, lessThanOrEqualTo(10));
-      final text = tester.widget<Text>(find.descendant(of: badge, matching: find.text('ß')));
-      expect(text.style?.fontSize, 9);
-      expect(text.style?.color, theme.colorScheme.primary);
-      expect((tester.widget<Container>(badge).decoration as BoxDecoration).color, theme.scaffoldBackgroundColor);
+      // Nothing sticks out of the mark: the old ß hung past its corner.
+      expect(tester.getRect(find.byType(RailBrand)), mark);
+      expect(tester.getRect(badge), mark);
+      final beta = find.descendant(of: badge, matching: find.text('β'));
+      final glyph = tester.getCenter(beta);
+      expect(glyph.dx, greaterThan(mark.center.dx));
+      expect(glyph.dy, greaterThan(mark.center.dy));
+      expect(mark.contains(glyph), isTrue);
+      expect(find.text('ß'), findsNothing);
     });
   }
 
@@ -233,6 +230,6 @@ void main() {
       home: const Scaffold(body: Center(child: RailBrand(beta: false))),
     ));
     expect(find.byType(AppMark), findsOneWidget);
-    expect(find.text('ß'), findsNothing);
+    expect(find.byKey(const Key('sidebar-beta-mark')), findsNothing);
   });
 }

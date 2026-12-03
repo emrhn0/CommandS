@@ -154,36 +154,79 @@ void main() {
     });
   });
 
-  group('opened today', () {
-    String today() {
-      final t = DateTime.now();
-      return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+  group('time today', () {
+    String day(DateTime t) =>
+        '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
+
+    /// A tab whose connection started [ago] before now, reporting to [app].
+    OpenTab liveTab(AppState app, Duration ago) {
+      final s = PtySessionController(host: '192.0.2.10', port: 22, startImmediately: false);
+      final tab = OpenTab(
+        id: 'ssh',
+        controller: s,
+        clock: () => DateTime.now().subtract(ago),
+        onSessionEnded: app.addTimeToday,
+      );
+      app.tabs.add(tab);
+      app.activeTabIndex = 0;
+      app.paneLayout = PaneLeaf(tab.id);
+      return tab;
     }
 
-    test('today\'s count is read back', () async {
-      SharedPreferences.setMockInitialValues({'commands.openedToday': '${today()} 4'});
+    test('today\'s time is read back', () async {
+      SharedPreferences.setMockInitialValues({'commands.timeToday': '${day(DateTime.now())} 300'});
       final app = AppState();
       await app.ready;
-      expect(app.openedToday, 4);
+      expect(app.timeTodayAt(DateTime.now()), const Duration(minutes: 5));
     });
 
-    test('another day\'s count is not today\'s', () async {
-      SharedPreferences.setMockInitialValues({'commands.openedToday': '2000-01-01 9'});
+    test('another day\'s time is not today\'s', () async {
+      SharedPreferences.setMockInitialValues({'commands.timeToday': '2000-01-01 9000'});
       final app = AppState();
       await app.ready;
-      expect(app.openedToday, 0);
-    });
-
-    test('each session opened adds one, kept with today\'s date', () async {
-      SharedPreferences.setMockInitialValues({'commands.openedToday': '2000-01-01 9'});
-      final app = AppState();
-      await app.ready;
-      app.countOpened();
-      app.countOpened();
-      expect(app.openedToday, 2, reason: 'a new day starts from zero');
+      expect(app.timeTodayAt(DateTime.now()), Duration.zero);
+      app.addTimeToday(const Duration(minutes: 2));
+      expect(app.timeTodayAt(DateTime.now()), const Duration(minutes: 2), reason: 'a new day starts from zero');
       await Future<void>.delayed(Duration.zero);
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString('commands.openedToday'), '${today()} 2');
+      expect(prefs.getString('commands.timeToday'), '${day(DateTime.now())} 120');
+    });
+
+    test('closing a connected tab ends its session and adds its time', () async {
+      SharedPreferences.setMockInitialValues({});
+      final app = AppState();
+      await app.ready;
+      final tab = liveTab(app, const Duration(minutes: 10));
+      (tab.controller as PtySessionController).debugSetStatus(SessionStatus.running);
+      await Future<void>.delayed(Duration.zero);
+      expect(tab.sessionLive, isTrue);
+      expect(app.timeTodayAt(DateTime.now()), greaterThanOrEqualTo(const Duration(minutes: 10)));
+
+      app.closeTab(0);
+      await Future<void>.delayed(Duration.zero);
+      expect(tab.sessionLive, isFalse);
+      final total = app.timeTodayAt(DateTime.now());
+      expect(total, greaterThanOrEqualTo(const Duration(minutes: 10)));
+      expect(total, lessThan(const Duration(minutes: 11)));
+    });
+
+    test('closing a tab whose session already ended does not count it twice', () async {
+      SharedPreferences.setMockInitialValues({});
+      final app = AppState();
+      await app.ready;
+      final tab = liveTab(app, const Duration(minutes: 10));
+      final session = tab.controller as PtySessionController;
+      session.debugSetStatus(SessionStatus.running);
+      await Future<void>.delayed(Duration.zero);
+      session.debugSetStatus(SessionStatus.closed);
+      await Future<void>.delayed(Duration.zero);
+      final ended = app.timeTodayAt(DateTime.now());
+      // Start and end both read the clock, which runs 10 minutes behind.
+      expect(ended, lessThan(const Duration(minutes: 1)));
+
+      app.closeTab(0);
+      await Future<void>.delayed(Duration.zero);
+      expect(app.timeTodayAt(DateTime.now()), ended);
     });
   });
 

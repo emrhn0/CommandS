@@ -35,6 +35,7 @@ class OpenTab {
     DateTime? openedAt,
     DateTime Function()? clock,
     VoidCallback? onStatusChanged,
+    this.onSessionEnded,
   }) : openedAt = openedAt ?? (clock ?? DateTime.now)() {
     final now = clock ?? DateTime.now;
     if (controller.status == SessionStatus.running) {
@@ -46,8 +47,8 @@ class OpenTab {
           _sessionStartedAt = now();
           _sessionEndedAt = null;
         }
-      } else if (_sessionStartedAt != null) {
-        _sessionEndedAt ??= now();
+      } else {
+        endSession(now());
       }
       onStatusChanged?.call();
     });
@@ -59,6 +60,20 @@ class OpenTab {
   final DateTime openedAt;
   DateTime? _sessionStartedAt;
   DateTime? _sessionEndedAt;
+
+  /// Told how long a connection lasted, once, when it ends.
+  final ValueChanged<Duration>? onSessionEnded;
+
+  bool get sessionLive => _sessionStartedAt != null && _sessionEndedAt == null;
+
+  /// Ends the current connection at [at]; does nothing if none is live, so a
+  /// status after the tab was closed does not count it twice.
+  void endSession(DateTime at) {
+    final start = _sessionStartedAt;
+    if (start == null || _sessionEndedAt != null) return;
+    _sessionEndedAt = at;
+    onSessionEnded?.call(at.difference(start));
+  }
 
   /// Time spent in the current connection, frozen at its end until reconnect.
   Duration? sessionDurationAt(DateTime now) {
@@ -263,25 +278,35 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Sessions opened today, for the welcome screen. Kept with its date, so a
-  /// new day starts again from zero.
-  int _openedCount = 0;
-  String _openedDay = '';
-  static const _kOpenedToday = 'commands.openedToday';
+  /// Time connected today, for the welcome screen: the connections that
+  /// ended today. Kept with its date, so a new day starts again from zero.
+  Duration _endedToday = Duration.zero;
+  String _timeDay = '';
+  static const _kTimeToday = 'commands.timeToday';
 
   static String _dayOf(DateTime t) =>
       '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
 
-  int get openedToday => _openedDay == _dayOf(DateTime.now()) ? _openedCount : 0;
-
-  /// One more session opened today.
+  /// Adds a finished connection's time to today's.
+  // shortcut: a connection that crosses midnight counts wholly to the day it
+  // ends on; split it at midnight if the per-day figure has to be exact.
   @visibleForTesting
-  void countOpened() {
+  void addTimeToday(Duration d) {
     final today = _dayOf(DateTime.now());
-    _openedCount = (_openedDay == today ? _openedCount : 0) + 1;
-    _openedDay = today;
-    final value = '$_openedDay $_openedCount';
-    unawaited(SharedPreferences.getInstance().then((p) => p.setString(_kOpenedToday, value)));
+    _endedToday = (_timeDay == today ? _endedToday : Duration.zero) + d;
+    _timeDay = today;
+    final value = '$_timeDay ${_endedToday.inSeconds}';
+    unawaited(SharedPreferences.getInstance().then((p) => p.setString(_kTimeToday, value)));
+    notifyListeners();
+  }
+
+  /// Today's connected time at [now]: ended connections plus live ones.
+  Duration timeTodayAt(DateTime now) {
+    var total = _timeDay == _dayOf(now) ? _endedToday : Duration.zero;
+    for (final tab in tabs) {
+      if (tab.sessionLive) total += tab.sessionDurationAt(now) ?? Duration.zero;
+    }
+    return total;
   }
 
   OpenTab? get commandTab {
@@ -543,10 +568,10 @@ class AppState extends ChangeNotifier {
     connectionOrder = prefs.getStringList(_kConnectionOrder) ?? [];
     recentConnectionIds = prefs.getStringList(_kRecentConnections) ?? [];
     favoriteConnectionIds = prefs.getStringList(_kFavorites) ?? [];
-    final opened = (prefs.getString(_kOpenedToday) ?? '').split(' ');
-    if (opened.length == 2) {
-      _openedDay = opened[0];
-      _openedCount = int.tryParse(opened[1]) ?? 0;
+    final time = (prefs.getString(_kTimeToday) ?? '').split(' ');
+    if (time.length == 2) {
+      _timeDay = time[0];
+      _endedToday = Duration(seconds: int.tryParse(time[1]) ?? 0);
     }
     sidebarWidth = (prefs.getDouble(_kSidebarWidth) ?? defaultSidebarWidth).clamp(minSidebarWidth, maxSidebarWidth);
     sidebarVisible = prefs.getBool(_kSidebarVisible) ?? true;
@@ -1783,6 +1808,7 @@ class AppState extends ChangeNotifier {
       controller: controller,
       connectionId: conn.id,
       onStatusChanged: notifyListeners,
+      onSessionEnded: addTimeToday,
     );
     if (controller is PtySessionController) {
       controller.onDeviceDetected = (kind) => _deviceDetected(conn.id, kind);
@@ -1806,7 +1832,6 @@ class AppState extends ChangeNotifier {
     }
     tabs.add(tab);
     homeShown = false;
-    countOpened();
     return tab;
   }
 
@@ -2004,10 +2029,10 @@ class AppState extends ChangeNotifier {
       id: 'serial-${DateTime.now().microsecondsSinceEpoch}-${_tabSerial++}',
       controller: controller,
       onStatusChanged: notifyListeners,
+      onSessionEnded: addTimeToday,
     );
     tabs.add(tab);
     homeShown = false;
-    countOpened();
     activeTabIndex = tabs.length - 1;
     paneLayout = PaneLeaf(tab.id);
     activeGroupId = null;
@@ -2020,10 +2045,10 @@ class AppState extends ChangeNotifier {
       id: 'blank-${DateTime.now().microsecondsSinceEpoch}-${_tabSerial++}',
       controller: controller,
       onStatusChanged: notifyListeners,
+      onSessionEnded: addTimeToday,
     );
     tabs.add(tab);
     homeShown = false;
-    countOpened();
     activeTabIndex = tabs.length - 1;
     paneLayout = PaneLeaf(tab.id);
     activeGroupId = null;
@@ -2258,6 +2283,7 @@ class AppState extends ChangeNotifier {
 
   void closeTab(int index) {
     final tab = tabs.removeAt(index);
+    tab.endSession(DateTime.now());
     _leaveBroadcast(tab);
     tab.controller.dispose();
     final group = groupOf(tab.id);

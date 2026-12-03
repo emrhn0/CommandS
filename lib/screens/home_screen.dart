@@ -427,34 +427,69 @@ class RailBrand extends StatelessWidget {
 
   final bool beta;
 
+  /// The folded corner: amber reads on every accent and theme.
+  static const foldColor = Color(0xFFFFC857);
+  static const _size = 16.0;
+
   @override
   Widget build(BuildContext context) {
-    if (!beta) return const AppMark(size: 16);
-    final theme = Theme.of(context);
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        const AppMark(size: 16),
-        Positioned(
-          right: -5,
-          bottom: -5,
-          child: Container(
-            key: const Key('sidebar-beta-mark'),
-            padding: const EdgeInsets.symmetric(horizontal: 1),
-            decoration: BoxDecoration(
-              // Cut out of the mark in the strip's own colour.
-              color: theme.scaffoldBackgroundColor,
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Text(
-              'ß',
-              style: TextStyle(fontSize: 9, height: 1, fontWeight: FontWeight.w600, color: theme.colorScheme.primary),
+    if (!beta) return const AppMark(size: _size);
+    return SizedBox.square(
+      dimension: _size,
+      child: Stack(
+        children: [
+          const AppMark(size: _size),
+          // A corner folded inside the tile, so nothing sticks out of the mark.
+          Positioned.fill(
+            child: ClipRRect(
+              key: const Key('sidebar-beta-mark'),
+              borderRadius: BorderRadius.circular(_size * AppMark.tileRadius / 1024),
+              child: const CustomPaint(
+                painter: _BetaFoldPainter(),
+                child: Stack(
+                  children: [
+                    // About the fold's inscribed circle, nudged off the rounded corner.
+                    Positioned(
+                      right: 0.5,
+                      bottom: 0.3,
+                      width: 4.1,
+                      height: 4.1,
+                      child: Center(
+                        child: Text(
+                          'β',
+                          style: TextStyle(fontSize: 4.2, height: 1, fontWeight: FontWeight.w700, color: Color(0xFF3A2600)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
+}
+
+class _BetaFoldPainter extends CustomPainter {
+  const _BetaFoldPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final leg = size.width * 7 / 16;
+    canvas.drawPath(
+      Path()
+        ..moveTo(size.width, size.height - leg)
+        ..lineTo(size.width, size.height)
+        ..lineTo(size.width - leg, size.height)
+        ..close(),
+      Paint()..color = RailBrand.foldColor,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BetaFoldPainter oldDelegate) => false;
 }
 
 /// Keeps Settings and the show button available when the panel is hidden.

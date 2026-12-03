@@ -19,6 +19,7 @@ import '../theme/wordmark.dart';
 import 'import_export_dialog.dart';
 import 'new_connection_dialog.dart';
 import 'quick_search.dart';
+import 'terminal_tabs.dart' show SessionStatusBar;
 
 /// What the session area shows while no tab is open: the mark and a
 /// greeting, the two ways to add a connection, and the saved connections
@@ -665,15 +666,38 @@ class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixi
 
 /// The numbers under the greeting, each in a small card: saved connections,
 /// sessions open now, sessions opened today and folders.
-class _Stats extends StatelessWidget {
+class _Stats extends StatefulWidget {
   const _Stats({required this.app, required this.palette});
 
   final AppState app;
   final AppPalette palette;
 
   @override
+  State<_Stats> createState() => _StatsState();
+}
+
+class _StatsState extends State<_Stats> {
+  /// Moves today's time on while a session is connected.
+  Timer? _tick;
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    Widget card(String key, int value, String label, {Color? color}) => Expanded(
+    final app = widget.app;
+    final palette = widget.palette;
+    final live = app.tabs.any((t) => t.sessionLive);
+    if (live && _tick == null) {
+      _tick = Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
+    } else if (!live) {
+      _tick?.cancel();
+      _tick = null;
+    }
+    Widget card(String key, Object value, String label, {Color? color}) => Expanded(
           child: Container(
             key: ValueKey('welcome-stat-$key'),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -685,7 +709,14 @@ class _Stats extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('$value', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: color ?? palette.text)),
+                // A long time ("2 h 5 min") shrinks to one line.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text('$value',
+                      maxLines: 1,
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: color ?? palette.text)),
+                ),
                 const SizedBox(height: 2),
                 Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: palette.textDim)),
               ],
@@ -693,19 +724,22 @@ class _Stats extends StatelessWidget {
           ),
         );
     final open = _liveTabs(app).length;
-    return Row(
+    // One height for every card, whatever its value's size.
+    return IntrinsicHeight(
+        child: Row(
       key: const Key('welcome-stats'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         card('connections', app.connections.length, tr('Connections')),
         const SizedBox(width: 8),
         // Green while something is open, the colour of a live session.
         card('open', open, tr('Open sessions'), color: open > 0 ? const Color(0xFF2EB85C) : null),
         const SizedBox(width: 8),
-        card('today', app.openedToday, tr('Opened today')),
+        card('time', SessionStatusBar.durationLabel(app.timeTodayAt(DateTime.now())), tr('Time today')),
         const SizedBox(width: 8),
         card('folders', app.folders.length, tr('Folders')),
       ],
-    );
+    ));
   }
 }
 

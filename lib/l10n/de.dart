@@ -118,7 +118,7 @@ const german = <String, String>{
   'No matching connections': 'Keine passenden Verbindungen',
   'Open sessions': 'Offene Sitzungen',
   'Open sessions · {n}': 'Offene Sitzungen · {n}',
-  'Opened today': 'Heute geöffnet',
+  'Time today': 'Zeit heute',
   'Search': 'Suchen',
   'See the shortcuts': 'Tastenkürzel ansehen',
   'Shown on the folder, the folders inside it and the tabs of its connections.': 'Wird am Ordner, an den Ordnern darin und an den Tabs seiner Verbindungen gezeigt.',

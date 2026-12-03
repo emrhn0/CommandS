@@ -107,16 +107,28 @@ void main() {
       final b = conn('SERVER-A', protocol: ConnectionProtocol.rdp);
       final app = await show(tester, recent: [a, b]);
       expect(find.byKey(const Key('welcome-panel')), findsOneWidget);
-      // The numbers in small cards: saved, open now, opened today, folders.
+      // The numbers in small cards: saved, open now, time today, folders.
       Text stat(String key) => tester.widget<Text>(
           find.descendant(of: find.byKey(ValueKey('welcome-stat-$key')), matching: find.byType(Text)).first);
       expect(stat('connections').data, '2');
       expect(stat('open').data, '0');
+      expect(stat('time').data, '0 min');
       expect(stat('folders').data, '0');
       expect(find.text('DEVICE-01'), findsOneWidget);
       expect(find.text('SERVER-A'), findsOneWidget);
       expect(find.text('RDP'), findsOneWidget);
       expect(find.text(b.host), findsOneWidget, reason: 'the default port is not repeated');
+      await closeAll(tester, app);
+    });
+
+    testWidgets('the time card shows the time connected today', (tester) async {
+      final app = await show(tester);
+      app.addTimeToday(const Duration(minutes: 85));
+      await tester.pump();
+      final card = find.byKey(const ValueKey('welcome-stat-time'));
+      expect(find.descendant(of: card, matching: find.text('1 h 25 min')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('Time today')), findsOneWidget);
+      expect(tester.getSize(card).height, tester.getSize(find.byKey(const ValueKey('welcome-stat-open'))).height);
       await closeAll(tester, app);
     });
 
