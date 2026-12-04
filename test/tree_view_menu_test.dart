@@ -1,6 +1,8 @@
 import 'package:commands/models/models.dart';
 import 'package:commands/providers/app_state.dart';
+import 'package:commands/widgets/app_dialog.dart';
 import 'package:commands/widgets/connection_tree.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -11,7 +13,7 @@ void main() {
   late ConnectionFolder outer, inner, other;
   late SavedConnection d1, d2, d3, rdp;
 
-  Future<void> pumpTree(WidgetTester tester) async {
+  Future<void> pumpTree(WidgetTester tester, {bool empty = false}) async {
     SharedPreferences.setMockInitialValues({});
     app = AppState();
     await tester.pump();
@@ -22,8 +24,10 @@ void main() {
     d2 = SavedConnection(name: 'DEVICE-02', host: '192.0.2.11', folderId: outer.id);
     d3 = SavedConnection(name: 'DEVICE-03', host: '192.0.2.12', folderId: inner.id);
     rdp = SavedConnection(name: 'SERVER-01', host: '198.51.100.5', protocol: ConnectionProtocol.rdp);
-    app.folders.addAll([outer, inner, other]);
-    app.connections.addAll([d1, d2, d3, rdp]);
+    if (!empty) {
+      app.folders.addAll([outer, inner, other]);
+      app.connections.addAll([d1, d2, d3, rdp]);
+    }
     await tester.binding.setSurfaceSize(const Size(400, 600));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(ChangeNotifierProvider.value(
@@ -39,6 +43,76 @@ void main() {
   }
 
   double top(WidgetTester tester, String text) => tester.getTopLeft(find.text(text)).dy;
+
+  Future<void> rightClick(WidgetTester tester, Offset position) async {
+    final mouse = await tester.startGesture(
+      position,
+      kind: PointerDeviceKind.mouse,
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pump();
+    await mouse.up();
+    await tester.pumpAndSettle();
+  }
+
+  Offset background(WidgetTester tester) =>
+      tester.getBottomLeft(find.byType(ConnectionTree)) + const Offset(48, -24);
+
+  testWidgets('the empty sidebar background can create a root folder', (tester) async {
+    await pumpTree(tester, empty: true);
+    await rightClick(tester, background(tester));
+    expect(find.text('New Connection'), findsOneWidget);
+    await tester.tap(find.text('New folder'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('new-folder-name')), 'CUSTOMER-C');
+    await tester.tap(find.byKey(const Key('new-folder-create')));
+    await tester.pumpAndSettle();
+    expect(app.folders.single.name, 'CUSTOMER-C');
+    expect(app.folders.single.parentId, isNull);
+    app.dispose();
+  });
+
+  testWidgets('the filtered sidebar background can save a root connection', (tester) async {
+    await pumpTree(tester);
+    await tester.enterText(find.byType(TextField), 'NO-MATCH');
+    await tester.pumpAndSettle();
+    expect(find.text('No matches'), findsOneWidget);
+    await rightClick(tester, background(tester));
+    await tester.tap(find.text('New Connection'));
+    await tester.pumpAndSettle();
+
+    final hostField = find.descendant(
+      of: find.byWidgetPredicate((widget) => widget is LabeledField && widget.label == 'Host'),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(hostField, '192.0.2.99');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final saved = app.connections.singleWhere((connection) => connection.host == '192.0.2.99');
+    expect(saved.folderId, isNull);
+    expect(app.tabs, isEmpty);
+    app.dispose();
+  });
+
+  testWidgets('folder and connection rows keep their own context menus', (tester) async {
+    await pumpTree(tester);
+    await rightClick(tester, tester.getCenter(find.text('CUSTOMER-A')));
+    expect(find.text('New connection here'), findsOneWidget);
+    expect(find.text('New Connection'), findsNothing);
+    await tester.tapAt(const Offset(390, 590));
+    await tester.pumpAndSettle();
+
+    await rightClick(tester, tester.getCenter(find.text('SERVER-01')));
+    expect(find.text('Edit…'), findsOneWidget);
+    expect(find.text('New Connection'), findsNothing);
+    await tester.tapAt(const Offset(390, 590));
+    await tester.pumpAndSettle();
+
+    await rightClick(tester, background(tester));
+    expect(find.text('New Connection'), findsOneWidget);
+    expect(find.text('Edit…'), findsNothing);
+    app.dispose();
+  });
 
   testWidgets('the view menu sorts the whole list after asking, with nothing selected', (tester) async {
     await pumpTree(tester);
