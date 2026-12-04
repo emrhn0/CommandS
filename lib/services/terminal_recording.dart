@@ -117,8 +117,9 @@ mixin TerminalRecording implements TerminalSessionController {
     if (!recordByDefault ||
         _disposed ||
         _earlyOutput != null ||
-        _recorder != null)
+        _recorder != null) {
       return;
+    }
     _earlyOutput = StringBuffer();
     unawaited(_startDefaultRecording(_generation));
   }
@@ -145,8 +146,9 @@ mixin TerminalRecording implements TerminalSessionController {
     final generation = _generation;
     unawaited(
       _closeRecorder().catchError((Object error) {
-        if (!_disposed && generation == _generation)
+        if (!_disposed && generation == _generation) {
           recordingError.value = error.toString();
+        }
       }),
     );
   }
