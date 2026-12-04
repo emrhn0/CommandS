@@ -312,7 +312,8 @@ class _CapturedSession {
   bool matches(SavedConnection connection) =>
       connectionId == connection.id &&
       controller.host == connection.host &&
-      controller.port == connection.port;
+      controller.port == connection.port &&
+      controller.sshAlgorithms == connection.sshAlgorithms;
 
   void _append(String text) {
     _output += text;

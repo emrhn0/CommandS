@@ -14,6 +14,7 @@ import 'device_detect.dart';
 import 'enable_prompt_watcher.dart';
 import 'host_keys.dart';
 import 'login_watcher.dart';
+import 'open_ssh_algorithms.dart';
 import 'session_controller.dart';
 import 'session_log.dart';
 import 'ssh_options.dart';
@@ -59,6 +60,7 @@ class PtySessionController implements TerminalSessionController {
     String enablePassword = '',
     this.tabTitle,
     this.recordByDefault = false,
+    this.sshAlgorithms = const SshAlgorithms.defaults(),
     @visibleForTesting bool startImmediately = true,
   // Callers pass credential parameters; named parameters cannot
   // initialise the private fields directly, as the lint would like.
@@ -82,6 +84,7 @@ class PtySessionController implements TerminalSessionController {
   final ConnectionProtocol protocol;
   bool get isSsh => protocol == ConnectionProtocol.ssh;
   final bool recordByDefault;
+  final SshAlgorithms sshAlgorithms;
   @override
   String? tabTitle;
 
@@ -104,6 +107,7 @@ class PtySessionController implements TerminalSessionController {
     password: _password,
     enablePassword: _enablePassword,
     recordSessionByDefault: recordByDefault,
+    sshAlgorithms: sshAlgorithms,
   );
 
   @override
@@ -344,31 +348,11 @@ class PtySessionController implements TerminalSessionController {
     if (_username.isEmpty) {
       throw const SftpException('SSH login is not ready');
     }
-    final ssh = Platform.isWindows ? findWindowsSsh() : _sshExecutable;
+    final ssh = openSshExecutable;
     if (ssh == null) {
       throw const SftpException('OpenSSH is required for SFTP');
     }
-    final options = <String>[];
-    for (final (query, wanted) in [
-      ('kex', _legacyKex),
-      ('key', _legacyHostKeys),
-      ('cipher', _legacyCiphers),
-      ('mac', _legacyMacs),
-    ]) {
-      final value = await _legacyOption(ssh, query, wanted);
-      if (value == null) continue;
-      switch (query) {
-        case 'kex':
-          options.addAll(['-o', 'KexAlgorithms=$value']);
-        case 'key':
-          options.addAll(['-o', 'HostKeyAlgorithms=$value',
-            '-o', 'PubkeyAcceptedAlgorithms=$value']);
-        case 'cipher':
-          options.addAll(['-o', 'Ciphers=$value']);
-        case 'mac':
-          options.addAll(['-o', 'MACs=$value']);
-      }
-    }
+    final options = await OpenSshAlgorithms.arguments(ssh, sshAlgorithms);
     return OpenSshSftpClient(host: host, port: port, username: _username,
         password: password ?? _password, sshOptions: options);
   }
@@ -585,6 +569,9 @@ class PtySessionController implements TerminalSessionController {
     return File(path).existsSync() ? path : null;
   }
 
+  static String? get openSshExecutable =>
+      Platform.isWindows ? findWindowsSsh() : _sshExecutable;
+
   /// plink.exe, in order: next to our own executable (bundled), the standard
   /// PuTTY install locations, then anything on PATH.
   static String? findPlink() {
@@ -633,7 +620,7 @@ class PtySessionController implements TerminalSessionController {
         await _startTelnet(generation);
         return;
       }
-      final ssh = Platform.isWindows ? findWindowsSsh() : _sshExecutable;
+      final ssh = openSshExecutable;
       if (ssh != null) {
         // Reach the server first, as PuTTY does before it asks anything: an
         // address with nothing behind it used to get a "login as:" prompt and
@@ -874,52 +861,6 @@ class PtySessionController implements TerminalSessionController {
 
   // ---- OpenSSH ----
 
-  /// Legacy algorithms we ask OpenSSH to *append* to its own preference
-  /// lists (the `+` forms below), so a modern server still negotiates a
-  /// modern algorithm and only old network gear falls back this far. Cisco
-  /// IOS, Aruba and older ProCurve/Huawei firmware offer nothing newer than
-  /// these, and OpenSSH has disabled every one of them by default -- without
-  /// them those switches fail with "no matching key exchange method found".
-  static const _legacyKex = [
-    'diffie-hellman-group14-sha1',
-    'diffie-hellman-group-exchange-sha1',
-    'diffie-hellman-group1-sha1',
-  ];
-  static const _legacyHostKeys = ['ssh-rsa', 'ssh-dss'];
-  static const _legacyCiphers = ['aes256-cbc', 'aes192-cbc', 'aes128-cbc', '3des-cbc'];
-  static const _legacyMacs = ['hmac-sha1', 'hmac-sha1-96', 'hmac-md5'];
-
-  /// The OpenSSH we are actually driving decides which of the above still
-  /// exist -- 10.x dropped `ssh-dss` outright, and naming an algorithm it
-  /// does not know is a fatal "Unsupported ... algorithms" before a packet
-  /// is sent. `ssh -Q` reports what this build supports; anything missing is
-  /// dropped from our list. Probed once per app run.
-  static final Map<String, Set<String>> _supportedAlgos = {};
-
-  static Future<Set<String>> _supported(String ssh, String query) async {
-    final hit = _supportedAlgos[query];
-    if (hit != null) return hit;
-    var found = <String>{};
-    try {
-      final r = await Process.run(ssh, ['-Q', query]);
-      if (r.exitCode == 0) {
-        found = (r.stdout as String).split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
-      }
-    } catch (_) {
-      // Leave it empty: no legacy options get added, which is the old
-      // behavior rather than a broken command line.
-    }
-    _supportedAlgos[query] = found;
-    return found;
-  }
-
-  /// `+list` option, or null when this OpenSSH supports none of [wanted].
-  static Future<String?> _legacyOption(String ssh, String query, List<String> wanted) async {
-    final have = await _supported(ssh, query);
-    final usable = wanted.where(have.contains).toList();
-    return usable.isEmpty ? null : '+${usable.join(',')}';
-  }
-
   /// Full path first: an app bundle launched from Finder inherits a minimal
   /// PATH that does not always include /usr/bin.
   static final String _sshExecutable = File('/usr/bin/ssh').existsSync() ? '/usr/bin/ssh' : 'ssh';
@@ -928,25 +869,7 @@ class PtySessionController implements TerminalSessionController {
   /// where host keys are remembered.
   Future<List<String>> _sshArgs(String ssh, {required String knownHosts}) async {
     final args = <String>['-t', '-p', '$port'];
-    for (final (query, wanted) in [
-      ('kex', _legacyKex),
-      ('key', _legacyHostKeys),
-      ('cipher', _legacyCiphers),
-      ('mac', _legacyMacs),
-    ]) {
-      final value = await _legacyOption(ssh, query, wanted);
-      if (value == null) continue;
-      switch (query) {
-        case 'kex':
-          args.addAll(['-o', 'KexAlgorithms=$value']);
-        case 'key':
-          args.addAll(['-o', 'HostKeyAlgorithms=$value', '-o', 'PubkeyAcceptedAlgorithms=$value']);
-        case 'cipher':
-          args.addAll(['-o', 'Ciphers=$value']);
-        case 'mac':
-          args.addAll(['-o', 'MACs=$value']);
-      }
-    }
+    args.addAll(await OpenSshAlgorithms.arguments(ssh, sshAlgorithms));
     // A host seen for the first time is remembered without a question (as
     // PuTTY's "Accept" would); one whose key has changed is still refused.
     args.addAll(['-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=$knownHosts']);
@@ -1014,7 +937,7 @@ class PtySessionController implements TerminalSessionController {
       // flutter_pty's Windows backend concatenates argv without quoting *and*
       // repeats the executable as argv[1]; a batch wrapper sidesteps both,
       // with the real command line quoted by us. Every argument is a
-      // constant, a number, or a host/user checked against _safeHost /
+      // constant, a number, a validated algorithm name, or a host/user checked against _safeHost /
       // _safeUser above.
       final launcher = File('${dir.path}\\connect.cmd');
       await launcher.writeAsString(
@@ -1055,6 +978,10 @@ class PtySessionController implements TerminalSessionController {
   // ---- plink (Windows without OpenSSH) ----
 
   Future<void> _startPlink(int generation) async {
+    if (!sshAlgorithms.isDefault) {
+      _fail(tr('Custom SSH algorithms require OpenSSH.'));
+      return;
+    }
     final plink = findPlink();
     if (plink == null) {
       terminal.write(

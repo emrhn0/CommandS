@@ -8,6 +8,7 @@ import 'app_select.dart';
 import 'credential_profiles.dart';
 import 'device_icon.dart';
 import 'folder_picker.dart';
+import 'ssh_algorithms_dialog.dart';
 import '../l10n/strings.dart';
 
 /// RDM-style session popup — connections are never edited in an inline
@@ -71,6 +72,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
 
   /// SSH: answer the login yes/no question by itself.
   bool _answerLoginYes = false;
+  SshAlgorithms _sshAlgorithms = const SshAlgorithms.defaults();
 
   /// The credential profile to log in with; null for this connection's own
   /// user name and password.
@@ -103,6 +105,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
       _rdpWallpaper = existing.rdpWallpaper;
       _recordSessionByDefault = existing.recordSessionByDefault;
       _answerLoginYes = existing.answerLoginQuestionYes;
+      _sshAlgorithms = existing.sshAlgorithms;
       _profileId = existing.credentialProfileId;
       if (existing.deviceManual) {
         _pickedDevice = existing.device;
@@ -117,6 +120,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
         _port.text = '${prefill.port}';
         _protocol = prefill.protocol;
         _enablePassword.text = prefill.enablePassword;
+        _sshAlgorithms = prefill.sshAlgorithms;
         _recordSessionByDefault = prefill.recordSessionByDefault;
       }
     }
@@ -178,6 +182,8 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
       deviceManual: _pickedDevice != null,
       credentialProfileId: _profileId,
       answerLoginQuestionYes: _protocol == ConnectionProtocol.ssh && _answerLoginYes,
+      sshAlgorithms: _protocol == ConnectionProtocol.ssh
+          ? _sshAlgorithms : const SshAlgorithms.defaults(),
     );
   }
 
@@ -331,6 +337,11 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
     fieldKey: const ValueKey('enable-password-field'),
   );
 
+  Future<void> _editSshAlgorithms() async {
+    final selection = await showSshAlgorithmsDialog(context, _sshAlgorithms);
+    if (mounted && selection != null) setState(() => _sshAlgorithms = selection);
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -419,6 +430,16 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
             ),
           ),
           if (!rdp) _deviceField(),
+          if (!rdp && !telnet)
+            LabeledField(
+              label: 'SSH algorithms',
+              child: OutlinedButton.icon(
+                key: const Key('ssh-algorithms'),
+                onPressed: _editSshAlgorithms,
+                icon: const Icon(Icons.tune, size: 16),
+                label: Text(_sshAlgorithms.isDefault ? tr('SSH defaults') : tr('Custom')),
+              ),
+            ),
           const _Section('Credentials'),
           _profileField(app),
           if (_profileId != null && app.credentialProfiles.any((p) => p.id == _profileId)) ...[
