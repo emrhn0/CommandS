@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_pty/flutter_pty.dart';
 import 'package:xterm/xterm.dart';
@@ -64,6 +65,7 @@ class PtySessionController implements TerminalSessionController {
   // initialise the private fields directly, as the lint would like.
   // ignore: prefer_initializing_formals
   }) : _username = username,
+       _savedUsername = username,
        // ignore: prefer_initializing_formals
        _password = password,
        // ignore: prefer_initializing_formals
@@ -88,8 +90,20 @@ class PtySessionController implements TerminalSessionController {
   /// Typed at the `login as:` prompt when the connection has none saved, and
   /// then kept, so Reconnect does not ask again.
   String _username;
-  final String _password;
+  String _savedUsername;
+  String _password;
   final String _enablePassword;
+
+  /// Used only in memory to identify a rejected set of saved credentials.
+  Digest get sshLoginKey => _loginKey(host, port, _savedUsername, _password);
+
+  static Digest savedSshLoginKey(SavedConnection resolved) => _loginKey(
+    resolved.host, resolved.port, resolved.username,
+    resolved.rememberPassword ? resolved.password : '',
+  );
+
+  static Digest _loginKey(String host, int port, String username, String password) =>
+      sha256.convert(utf8.encode(jsonEncode([host, port, username, password])));
 
   /// Settings for a second, independent tab. The username may have been
   /// learned from `login as:` since this session was opened.
@@ -129,6 +143,11 @@ class PtySessionController implements TerminalSessionController {
   SessionStatus status = SessionStatus.starting;
 
   String? lastError;
+  static const sshLoginRejectedMessage = 'SSH sign-in was rejected. Edit the saved login or retry in CommandS.';
+  final authenticationRejected = ValueNotifier<bool>(false);
+  final authenticationRetryOffer = ValueNotifier<bool>(false);
+  File? _passwordMarker;
+  String _sshLoginTail = '';
 
   /// A yes/no question from the server that reached the terminal, shown as a
   /// bar above it. Null otherwise. Questions normally never get here: the
@@ -426,7 +445,18 @@ class PtySessionController implements TerminalSessionController {
       loginQuestion.value = event.text;
     } else if (event is LoginPasswordPrompt) {
       loginQuestion.value = null;
-      if (_password.isNotEmpty) _write('$_password\r');
+      if (_password.isNotEmpty && _claimSavedPassword()) _write('$_password\r');
+    }
+  }
+
+  bool _claimSavedPassword() {
+    final marker = _passwordMarker;
+    if (marker == null) return true;
+    try {
+      marker.createSync(exclusive: true);
+      return true;
+    } on FileSystemException {
+      return false;
     }
   }
 
@@ -608,9 +638,16 @@ class PtySessionController implements TerminalSessionController {
   /// Starts the session again in the same tab and terminal: after the
   /// connection dropped, or to restart it (PuTTY's "Restart Session").
   @override
-  void reconnect() {
+  void reconnect({SavedConnection? credentials}) {
     _stopProcess();
     _lineInput = null;
+    authenticationRetryOffer.value = false;
+    authenticationRejected.value = false;
+    if (credentials != null && credentials.host == host && credentials.port == port && credentials.protocol == protocol) {
+      if (_savedUsername != credentials.username) _username = credentials.username;
+      _savedUsername = credentials.username;
+      _password = credentials.rememberPassword ? credentials.password : '';
+    }
     lastError = null;
     terminal.write('\r\n');
     _setStatus(SessionStatus.starting);
@@ -625,6 +662,8 @@ class PtySessionController implements TerminalSessionController {
     loginQuestion.value = null;
     hostKeyChanged.value = false;
     _hostKeyTail = '';
+    _sshLoginTail = '';
+    _passwordMarker = null;
     try {
       if (!_safeHost.hasMatch(host)) {
         throw UnsafeTargetError('Refusing to connect: "$host" is not a valid host name or address.');
@@ -958,7 +997,7 @@ class PtySessionController implements TerminalSessionController {
       // Network gear that only offers keyboard-interactive (the Cisco case)
       // is covered by listing it ahead of plain password auth.
       args.addAll(['-o', 'PreferredAuthentications=keyboard-interactive,password']);
-      args.addAll(['-o', 'NumberOfPasswordPrompts=3']);
+      args.addAll(['-o', 'NumberOfPasswordPrompts=1']);
     }
     args.add('$_username@$host');
     return args;
@@ -970,6 +1009,7 @@ class PtySessionController implements TerminalSessionController {
     env['TERM'] = 'xterm-256color';
 
     if (_password.isNotEmpty) {
+      _passwordMarker = File.fromUri(dir.uri.resolve('password-sent'));
       // OpenSSH has no password flag, so it goes through its askpass hook,
       // forced even though we are on a real terminal. The helper reads the
       // password from an environment variable it inherits: nothing secret is
@@ -987,17 +1027,13 @@ class PtySessionController implements TerminalSessionController {
         askpass = cmd.path;
       } else {
         final sh = File('${dir.path}/askpass.sh');
-        await sh.writeAsString(
-          '#!/bin/sh\n'
-          'case "\$1" in\n'
-          '  *"(yes/no)"*) printf yes ;;\n'
-          '  *) printf %s "\$COMMANDS_SSH_PASSWORD" ;;\n'
-          'esac\n',
-        );
+        await sh.writeAsString(terminalAskpassSh);
         await Process.run('/bin/chmod', ['700', sh.path]);
         askpass = sh.path;
       }
       env['COMMANDS_SSH_PASSWORD'] = _password;
+      env['COMMANDS_SSH_SINGLE_PASSWORD'] = '1';
+      env['COMMANDS_SSH_CLIENT_PATH'] = ssh;
       env['SSH_ASKPASS'] = askpass;
       env['SSH_ASKPASS_REQUIRE'] = 'force';
       env['DISPLAY'] = env['DISPLAY'] ?? ':0';
@@ -1176,6 +1212,12 @@ class PtySessionController implements TerminalSessionController {
       }
       return;
     }
+    if (_password.isNotEmpty) {
+      _sshLoginTail += text;
+      if (_sshLoginTail.length > 1024) {
+        _sshLoginTail = _sshLoginTail.substring(_sshLoginTail.length - 1024);
+      }
+    }
     _watchLogin(text);
     _watchSudo(text);
     _watchEnable(text);
@@ -1234,11 +1276,8 @@ class PtySessionController implements TerminalSessionController {
         decoder.close();
         _flushTimer?.cancel();
         _flush();
+        _finishSession(code);
         _cleanUpScratch();
-        terminal.write(
-          '\r\n[session ended, exit code $code -- right-click the tab and choose Reconnect]\r\n',
-        );
-        _setStatus(code == 0 ? SessionStatus.closed : SessionStatus.error);
       }),
     );
 
@@ -1251,6 +1290,26 @@ class PtySessionController implements TerminalSessionController {
       });
     }
   }
+
+  void _finishSession(int code) {
+    final marker = _passwordMarker;
+    final repeated = marker != null &&
+        File.fromUri(marker.parent.uri.resolve('password-repeated')).existsSync();
+    final rejected = isSsh && _password.isNotEmpty && (repeated ||
+        code != 0 && sshLoginWasRejected(_sshLoginTail, user: _username, host: host));
+    if (rejected) lastError = sshLoginRejectedMessage;
+    terminal.write(
+      '\r\n[session ended, exit code $code -- right-click the tab and choose Reconnect]\r\n',
+    );
+    _setStatus(code == 0 && !rejected ? SessionStatus.closed : SessionStatus.error);
+    if (rejected) {
+      authenticationRejected.value = true;
+      authenticationRetryOffer.value = true;
+    }
+  }
+
+  @visibleForTesting
+  void debugFinishSession(int code) => _finishSession(code);
 
   void _stopProcess() {
     _generation++;
@@ -1289,6 +1348,8 @@ class PtySessionController implements TerminalSessionController {
     _disposed = true;
     loginQuestion.dispose();
     hostKeyChanged.dispose();
+    authenticationRejected.dispose();
+    authenticationRetryOffer.dispose();
     sftpOpen.dispose();
     _lineInput = null;
     _stopProcess();

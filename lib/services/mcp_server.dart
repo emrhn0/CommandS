@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -56,6 +57,7 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
   final Future<bool> Function(McpApproval approval)? approve;
 
   final _sessions = <String, _CapturedSession>{};
+  final _rejectedLogins = <String, Digest>{};
 
   /// Allowed connection ids, each with the number of its id. The
   /// number stays with a connection, so a name the agent saw keeps meaning
@@ -187,27 +189,50 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
   @override
   Future<String> openConnection(String connectionId, {bool newSession = false}) async {
     final connection = _byAlias(connectionId);
+    final credentials = app.resolved(connection);
+    final loginKey = PtySessionController.savedSshLoginKey(credentials);
+    bool rejectedSameLogin(PtySessionController controller) =>
+        controller.authenticationRejected.value && controller.sshLoginKey == loginKey;
+    final rejected = _rejectedLogins[connection.id] == loginKey ||
+        app.tabs.any((tab) => tab.connectionId == connection.id &&
+            tab.controller is PtySessionController &&
+            rejectedSameLogin(tab.controller as PtySessionController));
     if (!newSession) {
       MapEntry<String, _CapturedSession>? disconnected;
+      String? rejectedTab;
       for (final entry in _tabSessions) {
         if (!entry.value.matches(connection)) continue;
         if (entry.value.isOpen) return entry.key;
         disconnected ??= entry;
+        if (rejected && rejectedSameLogin(entry.value.controller)) {
+          rejectedTab ??= entry.key;
+        }
       }
+      if (rejectedTab != null) return rejectedTab;
+      if (rejected) throw StateError(PtySessionController.sshLoginRejectedMessage);
       if (disconnected != null) {
         // Reconnect sets the status to starting before the next request can
         // arrive. Keep the tab, its capture subscription and output cursor.
-        disconnected.value.controller.reconnect();
+        disconnected.value.controller.reconnect(credentials: credentials);
         return disconnected.key;
       }
     }
+    if (rejected) throw StateError(PtySessionController.sshLoginRejectedMessage);
     // Open and register the tab before yielding to another MCP request.
     final tab = app.openConnectionTab(connection);
     final controller = tab.controller;
     if (controller is! PtySessionController) {
       throw StateError('Not an SSH session.');
     }
-    _sessions[tab.id] = _CapturedSession(controller, connection.id);
+    void onRejectionChanged() {
+      final key = controller.sshLoginKey;
+      if (controller.authenticationRejected.value) {
+        _rejectedLogins[connection.id] = key;
+      } else if (_rejectedLogins[connection.id] == key) {
+        _rejectedLogins.remove(connection.id);
+      }
+    }
+    _sessions[tab.id] = _CapturedSession(controller, connection.id, onRejectionChanged);
     notifyListeners();
     return tab.id;
   }
@@ -290,12 +315,14 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
 }
 
 class _CapturedSession {
-  _CapturedSession(this.controller, this.connectionId) {
+  _CapturedSession(this.controller, this.connectionId, this._onRejectionChanged) {
     _subscription = controller.outputStream.listen(_append);
+    controller.authenticationRejected.addListener(_onRejectionChanged);
   }
 
   final PtySessionController controller;
   final String connectionId;
+  final VoidCallback _onRejectionChanged;
   late final StreamSubscription<String> _subscription;
   String _output = '';
   int _start = 0;
@@ -335,11 +362,15 @@ class _CapturedSession {
       'has_more': next < end,
       'truncated': cursor < _start,
       'status': controller.status.name,
+      if (controller.authenticationRejected.value) 'authentication_failed': true,
       if (controller.lastError != null) 'error': controller.lastError,
     };
   }
 
-  void close() => unawaited(_subscription.cancel());
+  void close() {
+    controller.authenticationRejected.removeListener(_onRejectionChanged);
+    unawaited(_subscription.cancel());
+  }
 }
 
 /// A local, opt-in Streamable HTTP MCP endpoint. A random URL path is the
@@ -794,7 +825,7 @@ class McpServer extends ChangeNotifier {
     },
     {
       'name': 'open_connection',
-      'description': 'Return a terminal_id for a saved SSH connection. Reuses a running or starting MCP session first. If only a disconnected MCP tab remains, reconnects it and returns the same terminal_id. Opens a new tab if needed, or when new_session is true. Check read_output for login or MFA before sending commands.',
+      'description': 'Return a terminal_id for a saved SSH connection. Reuses a running or starting MCP session first, or reconnects its tab after a disconnect. After authentication_failed, wait for the user to edit the login or retry in CommandS. Opens a new tab if needed or when new_session is true, subject to that retry restriction. Check read_output before sending commands.',
       'inputSchema': {
         'type': 'object',
         'properties': {
