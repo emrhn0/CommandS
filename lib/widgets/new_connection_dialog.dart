@@ -24,10 +24,14 @@ Future<void> showNewConnectionDialog(BuildContext context, {String? folderId}) {
 
 /// Edit an existing connection in place: same form, pre-filled, saving back
 /// onto the same id instead of creating a second entry.
-Future<void> showEditConnectionDialog(BuildContext context, SavedConnection conn) {
+Future<void> showEditConnectionDialog(
+  BuildContext context,
+  SavedConnection conn, {
+  Future<void> Function(SavedConnection)? onConnect,
+}) {
   return showDialog(
     context: context,
-    builder: (_) => _ConnectionDialog(existing: conn),
+    builder: (_) => _ConnectionDialog(existing: conn, onConnect: onConnect),
   );
 }
 
@@ -43,9 +47,10 @@ Future<SavedConnection?> showSaveQuickConnectionDialog(BuildContext context, Sav
 }
 
 class _ConnectionDialog extends StatefulWidget {
-  const _ConnectionDialog({this.initialFolderId, this.existing, this.prefill});
+  const _ConnectionDialog({this.initialFolderId, this.existing, this.prefill, this.onConnect});
   final String? initialFolderId;
   final SavedConnection? existing;
+  final Future<void> Function(SavedConnection)? onConnect;
 
   /// Host, port and protocol of an open quick connection being saved.
   final SavedConnection? prefill;
@@ -259,6 +264,10 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
     if (!mounted) return;
     Navigator.pop(context, conn);
     if (alsoConnect) {
+      if (widget.onConnect case final connect?) {
+        await connect(conn);
+        return;
+      }
       final error = await app.openConnection(conn);
       if (error != null) {
         messenger.showSnackBar(SnackBar(content: Text(error)));

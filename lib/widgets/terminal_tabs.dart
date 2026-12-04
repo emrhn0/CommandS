@@ -2032,6 +2032,36 @@ class _TerminalPaneState extends State<_TerminalPane> {
                   Expanded(child: terminalWithOffer),
                 ]);
               }))),
+        ValueListenableBuilder<bool>(
+          valueListenable: session.authenticationRetryOffer,
+          builder: (context, offered, _) {
+            if (!offered) return const SizedBox.shrink();
+            final tab = app.tabs.where((tab) => identical(tab.controller, session)).firstOrNull;
+            final saved = app.connections.where((c) => c.id == tab?.connectionId).firstOrNull;
+            return _SshRetryBar(
+              onEdit: saved == null ? null : () async {
+                await showEditConnectionDialog(context, saved, onConnect: (updated) async {
+                  if (updated.host != session.host ||
+                      updated.port != session.port ||
+                      updated.protocol != session.protocol) {
+                    await app.openConnection(updated);
+                    return;
+                  }
+                  session.reconnect(credentials: app.resolved(updated));
+                });
+                if (mounted) _focusNode.requestFocus();
+              },
+              onRetry: () {
+                session.reconnect(credentials: saved == null ? null : app.resolved(saved));
+                _focusNode.requestFocus();
+              },
+              onDismiss: () {
+                session.authenticationRetryOffer.value = false;
+                _focusNode.requestFocus();
+              },
+            );
+          },
+        ),
       ],
     );
   }
@@ -2261,6 +2291,57 @@ class _HostKeyChangedBarState extends State<_HostKeyChangedBar> {
               child: Text(tr('Forget old key and connect')),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SshRetryBar extends StatelessWidget {
+  const _SshRetryBar({this.onEdit, required this.onRetry, required this.onDismiss});
+
+  final VoidCallback? onEdit;
+  final VoidCallback onRetry;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      key: const Key('ssh-retry-bar'),
+      color: Color.alphaBlend(colors.error.withValues(alpha: 0.10), colors.surface),
+      child: SizedBox(
+        width: double.infinity,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 2,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.warning_amber_rounded, color: colors.error, size: 18),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(
+                    tr('SSH sign-in was rejected. Try again?'),
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  )),
+                ],
+              ),
+              Wrap(
+                spacing: 4,
+                children: [
+                  if (onEdit != null)
+                    TextButton(onPressed: onEdit, child: Text(tr('Edit login details'))),
+                  FilledButton(onPressed: onRetry, child: Text(tr('Try once more'))),
+                  TextButton(onPressed: onDismiss, child: Text(tr('Close'))),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

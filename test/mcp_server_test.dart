@@ -641,6 +641,63 @@ void main() {
       });
     }
 
+    test('MCP waits after a rejected login and reuses the tab after credentials change', () async {
+      final connection = app.connections.first
+        ..rememberPassword = true
+        ..password = 'example-secret';
+      await gateway.setAllowed(connection.id, true);
+      final alias = gateway.aliasOf(connection.id)!;
+      final id = await gateway.openConnection(alias);
+      final tab = app.tabs.single;
+      final controller = tab.controller as PtySessionController;
+      controller.debugReceiveOutput(
+        '${connection.username}@${connection.host}: Permission denied (password).\r\n',
+      );
+      controller.debugFinishSession(255);
+
+      expect(await gateway.openConnection(alias), id);
+      expect(controller.status, SessionStatus.error);
+      expect(gateway.readOutput(id, 0)['authentication_failed'], isTrue);
+      await expectLater(gateway.openConnection(alias, newSession: true), throwsStateError);
+      controller.authenticationRetryOffer.value = false;
+      expect(await gateway.openConnection(alias), id);
+      expect(app.tabs.single, same(tab));
+
+      connection
+        ..username = ''
+        ..password = 'corrected-example-secret';
+      expect(await gateway.openConnection(alias), id);
+      expect(controller.status, SessionStatus.starting);
+      expect(gateway.readOutput(id, 0), isNot(contains('authentication_failed')));
+      expect(app.tabs.single, same(tab));
+    });
+
+    test('a rejected manual SSH tab does not let MCP resend the password or take over', () async {
+      final connection = app.connections.first
+        ..rememberPassword = true
+        ..password = 'example-secret';
+      await gateway.setAllowed(connection.id, true);
+      final controller = PtySessionController(
+        host: connection.host,
+        port: connection.port,
+        username: connection.username,
+        password: connection.password,
+        startImmediately: false,
+      );
+      app.tabs.add(OpenTab(id: 'manual', connectionId: connection.id, controller: controller));
+      controller.debugReceiveOutput(
+        '${connection.username}@${connection.host}: Permission denied (password).\r\n',
+      );
+      controller.debugFinishSession(255);
+
+      final alias = gateway.aliasOf(connection.id)!;
+      await expectLater(gateway.openConnection(alias), throwsStateError);
+      await expectLater(gateway.openConnection(alias, newSession: true), throwsStateError);
+      expect(() => gateway.readOutput('manual', 0), throwsArgumentError);
+      expect(app.tabs.single.id, 'manual');
+      expect(controller.status, SessionStatus.error);
+    });
+
     test('different saved connections at the same address use separate tabs', () async {
       app.connections[1] = SavedConnection(
         id: 'c2',
