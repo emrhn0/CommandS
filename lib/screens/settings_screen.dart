@@ -333,7 +333,7 @@ class _SessionLogSettingsState extends State<_SessionLogSettings> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(tr('SSH output is saved as UTF-8 under <host>/<YYYY-MM-DD>/<HH-mm-ss>.log.'),
+        Text(tr('Terminal output is saved as UTF-8 text, grouped by connection or serial port.'),
             style: TextStyle(fontSize: 12, color: dim)),
         const SizedBox(height: 10),
         SelectableText(_directory ?? tr('Loading…'), style: const TextStyle(fontSize: 12)),
@@ -359,6 +359,17 @@ class _SessionLogSettingsState extends State<_SessionLogSettings> {
           const SizedBox(height: 8),
           Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
         ],
+        const SizedBox(height: 12),
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            key: const ValueKey('record-serial-sessions'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('Record serial sessions automatically')),
+            value: context.watch<AppState>().recordSerialSessions,
+            onChanged: context.read<AppState>().setRecordSerialSessions,
+          ),
+        ),
       ],
     );
   }

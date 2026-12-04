@@ -38,8 +38,9 @@ const turkish = <String, String>{
   'Session logs': 'Oturum kayıtları',
   'Other': 'Diğer',
   'Record session automatically': 'Oturumu otomatik kaydet',
-  'SSH output is saved as UTF-8 under <host>/<YYYY-MM-DD>/<HH-mm-ss>.log.':
-      'SSH çıktısı UTF-8 olarak <host>/<YYYY-MM-DD>/<HH-mm-ss>.log altında saklanır.',
+  'Terminal output is saved as UTF-8 text, grouped by connection or serial port.':
+      'Terminal çıktısı bağlantıya veya seri bağlantı noktasına göre gruplanarak UTF-8 metin olarak kaydedilir.',
+  'Record serial sessions automatically': 'Seri oturumları otomatik kaydet',
   'Choose log folder': 'Kayıt klasörü seç',
   'The log folder {path} no longer exists. Choose a log folder in Settings > Session logs.':
       '{path} kayıt klasörü artık yok. Ayarlar > Oturum kayıtları bölümünden bir kayıt klasörü seçin.',
@@ -51,7 +52,6 @@ const turkish = <String, String>{
   'Skipped "{name}": the name is not allowed on this computer.': '"{name}" atlandı: bu ad bu bilgisayarda kullanılamaz.',
   'Include history': 'Geçmişi dahil et',
   'Start recording': 'Kaydı başlat',
-  'Record SSH session': 'SSH oturumunu kaydet',
   'Session recording is on': 'Oturum kaydı açık',
   'Session recording failed': 'Oturum kaydı başarısız',
   'Session recording stopped: {error}': 'Oturum kaydı durdu: {error}',

@@ -12,6 +12,7 @@ import 'package:xterm/xterm.dart';
 
 import 'app_terminal.dart';
 import 'session_controller.dart';
+import 'terminal_recording.dart';
 
 /// What the quick connect box was given for a serial console: `3` is COM3
 /// at 9600 baud, `3:115200` sets the speed. On macOS the port is a device
@@ -43,16 +44,20 @@ import 'session_controller.dart';
 /// baud unless given, 8 data bits, no parity, 1 stop bit; flow control off.
 ///
 /// macOS: the system's `screen` attached to the /dev device.
-class SerialSessionController implements TerminalSessionController {
+class SerialSessionController with TerminalRecording {
   SerialSessionController({
     required this.port,
     this.baud = defaultBaud,
+    this.recordByDefault = false,
     @visibleForTesting this.configurePort = true,
+    @visibleForTesting bool startImmediately = true,
   }) {
     terminal = AppTerminal(maxLines: 10000);
     terminal.onOutput = (data) => _send(Uint8List.fromList(utf8.encode(data)));
     terminal.onResize = (w, h, pw, ph) => _pty?.resize(h, w);
-    _start();
+    logFolders = const ['Serial'];
+    logName = port.split('/').last;
+    if (startImmediately) _start();
   }
 
   static const int defaultBaud = 9600;
@@ -60,6 +65,8 @@ class SerialSessionController implements TerminalSessionController {
   /// `COM3`, or `/dev/tty.usbserial-120` on macOS.
   final String port;
   final int baud;
+  @override
+  bool recordByDefault;
 
   /// False only in tests, where a named pipe stands in for the port.
   final bool configurePort;
@@ -82,6 +89,11 @@ class SerialSessionController implements TerminalSessionController {
 
   void _setStatus(SessionStatus s) {
     status = s;
+    if (s == SessionStatus.running) {
+      recordingConnected();
+    } else {
+      recordingDisconnected();
+    }
     if (!_statusController.isClosed) _statusController.add(s);
   }
 
@@ -115,6 +127,26 @@ class SerialSessionController implements TerminalSessionController {
     final text = _pending.toString();
     _pending.clear();
     terminal.write(text);
+    recordTerminalOutput(text);
+  }
+
+  void _finishOutput() {
+    _flushTimer?.cancel();
+    _decoding?.close();
+    _decoding = null;
+    _flush();
+  }
+
+  @visibleForTesting
+  void debugSetStatus(SessionStatus value) {
+    if (value != SessionStatus.running) _finishOutput();
+    _setStatus(value);
+  }
+
+  @visibleForTesting
+  void debugReceiveBytes(List<int> bytes) {
+    _decoding ??= _decoder.startChunkedConversion(StringConversionSink.fromStringSink(_pending));
+    _output(bytes);
   }
 
   void _start() {
@@ -139,13 +171,13 @@ class SerialSessionController implements TerminalSessionController {
         terminal.write('[connected to $port, $baud baud, 8N1 -- press Enter if the console is quiet]\r\n');
         _setStatus(SessionStatus.running);
       } else if (message is List && message.length == 2 && message[0] == 'error') {
-        _flush();
+        _finishOutput();
         lastError = message[1] as String;
         terminal.write('\r\n[error] $lastError\r\n');
         _setStatus(SessionStatus.error);
         _stop();
       } else if (message == 'closed') {
-        _flush();
+        _finishOutput();
         terminal.write('\r\n[$port closed -- right-click the tab and choose Reconnect]\r\n');
         _setStatus(SessionStatus.closed);
         _stop();
@@ -188,7 +220,7 @@ class SerialSessionController implements TerminalSessionController {
     unawaited(
       pty.exitCode.then((code) {
         if (generation != _generation) return;
-        _flush();
+        _finishOutput();
         terminal.write('\r\n[$port closed -- right-click the tab and choose Reconnect]\r\n');
         _setStatus(code == 0 ? SessionStatus.closed : SessionStatus.error);
       }),
@@ -197,8 +229,7 @@ class SerialSessionController implements TerminalSessionController {
   }
 
   void _stop() {
-    _flushTimer?.cancel();
-    _flush();
+    _finishOutput();
     _toPort?.send(null); // asks the isolate to close the port
     _toPort = null;
     final isolate = _isolate;
@@ -228,6 +259,7 @@ class SerialSessionController implements TerminalSessionController {
   void dispose() {
     _generation++;
     _stop();
+    disposeRecording();
     _statusController.close();
   }
 }
