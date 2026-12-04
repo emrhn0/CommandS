@@ -609,6 +609,29 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
   /// Which connections the list shows (the chips under the search box).
   TreeFilter _filter = TreeFilter.all;
 
+  Future<void> _createRootFolder(AppState app) async {
+    final made = await showNewFolderDialog(context);
+    if (made != null && mounted) await app.addFolder(made.name, kind: made.kind);
+  }
+
+  Future<void> _showBackgroundMenu(Offset position, AppState app) async {
+    final key = await showContextMenu(
+      context,
+      position: position,
+      actions: const [
+        MenuAction('new', 'New Connection', Icons.add),
+        MenuAction('newFolder', 'New folder', Icons.create_new_folder_outlined),
+      ],
+    );
+    if (!mounted) return;
+    switch (key) {
+      case 'new':
+        await showNewConnectionDialog(context);
+      case 'newFolder':
+        await _createRootFolder(app);
+    }
+  }
+
   /// The view menu next to the search box: sort the whole list, open or
   /// close every folder, and the select mode.
   Future<void> _showViewMenu(BuildContext anchor, AppState app) async {
@@ -879,10 +902,7 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
               ToolButton(
                 icon: Icons.create_new_folder_rounded,
                 tooltip: tr('New folder'),
-                onPressed: () async {
-                  final made = await showNewFolderDialog(context);
-                  if (made != null) await app.addFolder(made.name, kind: made.kind);
-                },
+                onPressed: () => _createRootFolder(app),
               ),
             ],
           ),
@@ -926,7 +946,11 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
                       : const SizedBox(width: double.infinity),
                 ),
                 Expanded(
-                  child: _query.isEmpty && _filter == TreeFilter.all ? _buildTree(app) : _buildFiltered(app),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onSecondaryTapUp: (details) => _showBackgroundMenu(details.globalPosition, app),
+                    child: _query.isEmpty && _filter == TreeFilter.all ? _buildTree(app) : _buildFiltered(app),
+                  ),
                 ),
               ],
             ),
