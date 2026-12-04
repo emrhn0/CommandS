@@ -17,6 +17,7 @@ mixin TerminalRecording implements TerminalSessionController {
 
   SessionLogRecorder? _recorder;
   Future<String>? _opening;
+  Future<void>? _closing;
   bool _disposed = false;
   int _generation = 0;
   StringBuffer? _earlyOutput;
@@ -73,10 +74,8 @@ mixin TerminalRecording implements TerminalSessionController {
 
   void _reportWriteError(SessionLogRecorder recorder, Object error) {
     if (!identical(_recorder, recorder)) return;
-    _recorder = null;
-    recordingPath.value = null;
     recordingError.value = error.toString();
-    unawaited(recorder.close().catchError((Object _) {}));
+    unawaited(_closeRecorder().catchError((Object _) {}));
   }
 
   Future<void> stopRecording() async {
@@ -91,11 +90,20 @@ mixin TerminalRecording implements TerminalSessionController {
     if (generation == _generation) await _closeRecorder();
   }
 
-  Future<void> _closeRecorder() async {
+  Future<void> _closeRecorder() {
     final recorder = _recorder;
     _recorder = null;
     if (!_disposed && recordingPath.value != null) recordingPath.value = null;
-    await recorder?.close();
+    final previous = _closing;
+    if (recorder == null) return previous ?? Future<void>.value();
+    final close = recorder.close();
+    final closing = previous == null
+        ? close
+        : Future.wait([previous, close]).then<void>((_) {});
+    _closing = closing;
+    return closing.whenComplete(() {
+      if (identical(_closing, closing)) _closing = null;
+    });
   }
 
   void recordTerminalOutput(String text) {

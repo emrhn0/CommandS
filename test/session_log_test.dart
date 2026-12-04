@@ -216,13 +216,8 @@ void main() {
     session.debugReceiveBytes(utf8.encode('son satır'));
     session.debugSetStatus(SessionStatus.closed);
     expect(session.recordingPath.value, isNull);
-    final file = File(path);
-    String contents = '';
-    for (var i = 0; i < 50 && contents != 'önce\r\nson satır'; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-      contents = await file.readAsString();
-    }
-    expect(contents, 'önce\r\nson satır');
+    await session.stopRecording();
+    expect(await File(path).readAsString(), 'önce\r\nson satır');
   });
 
   testWidgets('the Serial tab can record with history and save the log', (tester) async {
