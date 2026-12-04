@@ -205,24 +205,46 @@ void main() {
   });
 
   for (final dark in [false, true]) {
-    testWidgets("a beta folds the mark's corner with a β, inside the mark (${dark ? 'dark' : 'light'})", (tester) async {
+    testWidgets('a beta shows a BETA tag under the mark, inside the strip (${dark ? 'dark' : 'light'})', (tester) async {
       await tester.pumpWidget(MaterialApp(
         theme: dark ? AppTheme.dark() : AppTheme.light(),
-        home: const Scaffold(body: Center(child: RailBrand(beta: true))),
+        // The hidden panel's strip: 30 px wide, the mark 4 px in from the left.
+        home: const Scaffold(body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: 30, child: Column(children: [
+            Padding(padding: EdgeInsets.only(left: 4, top: 10), child: RailBrand(beta: true)),
+          ])),
+        )),
       ));
       final mark = tester.getRect(find.byType(AppMark));
-      final badge = find.byKey(const Key('sidebar-beta-mark'));
-      // Nothing sticks out of the mark: the old ß hung past its corner.
-      expect(tester.getRect(find.byType(RailBrand)), mark);
-      expect(tester.getRect(badge), mark);
-      final beta = find.descendant(of: badge, matching: find.text('β'));
-      final glyph = tester.getCenter(beta);
-      expect(glyph.dx, greaterThan(mark.center.dx));
-      expect(glyph.dy, greaterThan(mark.center.dy));
-      expect(mark.contains(glyph), isTrue);
-      expect(find.text('ß'), findsNothing);
+      final tag = tester.getRect(find.byKey(const Key('sidebar-beta-mark')));
+      expect(find.text('BETA'), findsOneWidget);
+      expect(tag.top, greaterThanOrEqualTo(mark.bottom));
+      expect((tag.center.dx - mark.center.dx).abs(), lessThan(0.5));
+      expect(tag.width, lessThanOrEqualTo(RailBrand.tagMaxWidth));
+      expect(tag.left, greaterThanOrEqualTo(0));
+      expect(tag.right, lessThanOrEqualTo(29)); // clear of the strip's 1 px border
+      expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('the BETA tag shrinks instead of spilling with large text', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+        child: const Scaffold(body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: 30, child: Column(children: [
+            Padding(padding: EdgeInsets.only(left: 4), child: RailBrand(beta: true)),
+          ])),
+        )),
+      ),
+    ));
+    final tag = tester.getRect(find.byKey(const Key('sidebar-beta-mark')));
+    expect(tag.width, lessThanOrEqualTo(RailBrand.tagMaxWidth));
+    expect(tag.right, lessThanOrEqualTo(29));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('a normal release shows the mark alone', (tester) async {
     await tester.pumpWidget(MaterialApp(

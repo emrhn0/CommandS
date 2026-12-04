@@ -419,77 +419,48 @@ class _SidebarCaption extends StatelessWidget {
   }
 }
 
-/// The app's mark at the top of the hidden panel's strip. A beta adds a
-/// small ß at the mark's lower right corner; a normal release shows the mark
-/// alone.
+/// The app's mark at the top of the hidden panel's strip. A beta adds an
+/// amber BETA tag under it; a normal release shows the mark alone.
 class RailBrand extends StatelessWidget {
   const RailBrand({super.key, required this.beta});
 
   final bool beta;
 
-  /// The folded corner: amber reads on every accent and theme.
-  static const foldColor = Color(0xFFFFC857);
+  /// The tag's colour: amber reads on every accent and theme.
+  static const tagColor = Color(0xFFFFC857);
   static const _size = 16.0;
+
+  /// The widest the tag may get, so it stays inside the 30 px strip.
+  static const tagMaxWidth = 22.0;
 
   @override
   Widget build(BuildContext context) {
     if (!beta) return const AppMark(size: _size);
-    return SizedBox.square(
-      dimension: _size,
-      child: Stack(
-        children: [
-          const AppMark(size: _size),
-          // A corner folded inside the tile, so nothing sticks out of the mark.
-          Positioned.fill(
-            child: ClipRRect(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const AppMark(size: _size),
+        const SizedBox(height: 3),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: tagMaxWidth),
+          // Shrinks the text rather than let a wider font spill past the strip.
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Container(
               key: const Key('sidebar-beta-mark'),
-              borderRadius: BorderRadius.circular(_size * AppMark.tileRadius / 1024),
-              child: const CustomPaint(
-                painter: _BetaFoldPainter(),
-                child: Stack(
-                  children: [
-                    // About the fold's inscribed circle, nudged off the rounded corner.
-                    Positioned(
-                      right: 0.5,
-                      bottom: 0.3,
-                      width: 4.1,
-                      height: 4.1,
-                      child: Center(
-                        child: Text(
-                          'β',
-                          style: TextStyle(fontSize: 4.2, height: 1, fontWeight: FontWeight.w700, color: Color(0xFF3A2600)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+              decoration: BoxDecoration(color: tagColor, borderRadius: BorderRadius.circular(3)),
+              child: const Text(
+                'BETA',
+                maxLines: 1,
+                style: TextStyle(fontSize: 7, height: 1.1, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: Color(0xFF3A2600)),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
-}
-
-class _BetaFoldPainter extends CustomPainter {
-  const _BetaFoldPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final leg = size.width * 7 / 16;
-    canvas.drawPath(
-      Path()
-        ..moveTo(size.width, size.height - leg)
-        ..lineTo(size.width, size.height)
-        ..lineTo(size.width - leg, size.height)
-        ..close(),
-      Paint()..color = RailBrand.foldColor,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_BetaFoldPainter oldDelegate) => false;
 }
 
 /// Keeps Settings and the show button available when the panel is hidden.
