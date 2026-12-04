@@ -309,22 +309,25 @@ class _WelcomePanelState extends State<WelcomePanel> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const AppMark(size: 54),
-                  const SizedBox(width: 14),
-                  Text.rich(
-                    key: const Key('welcome-wordmark'),
-                    TextSpan(children: [
-                      const TextSpan(text: 'Command'),
-                      TextSpan(text: 'S', style: TextStyle(color: accent)),
-                    ]),
-                    style: _wordmarkStyle(palette.text),
-                  ),
-                  // A terminal's cursor after the name, blinking.
-                  WordmarkCursor(style: _wordmarkStyle(accent), animate: WelcomePanel.animate && !app.powerSaver),
-                ],
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const AppMark(size: 54),
+                    const SizedBox(width: 14),
+                    Text.rich(
+                      key: const Key('welcome-wordmark'),
+                      TextSpan(children: [
+                        const TextSpan(text: 'Command'),
+                        TextSpan(text: 'S', style: TextStyle(color: accent)),
+                      ]),
+                      style: _wordmarkStyle(palette.text),
+                    ),
+                    // A terminal's cursor after the name, blinking.
+                    WordmarkCursor(style: _wordmarkStyle(accent), animate: WelcomePanel.animate && !app.powerSaver),
+                  ],
+                ),
               ),
               const SizedBox(height: 14),
               Row(
@@ -890,12 +893,15 @@ class _Shortcuts extends StatelessWidget {
       runSpacing: 8,
       children: [
         for (final (label, keys) in items)
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            runSpacing: 3,
             children: [
               for (final k in keys) keyCap(k),
-              const SizedBox(width: 3),
-              Text(label, style: TextStyle(fontSize: 11.5, color: palette.textDim)),
+              Padding(
+                padding: const EdgeInsets.only(left: 3),
+                child: Text(label, style: TextStyle(fontSize: 11.5, color: palette.textDim)),
+              ),
             ],
           ),
       ],

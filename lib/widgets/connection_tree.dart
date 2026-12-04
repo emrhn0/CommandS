@@ -1565,7 +1565,7 @@ class _EmptyTreeHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dim = Theme.of(context).textTheme.bodySmall?.color;
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
       child: Column(
         children: [

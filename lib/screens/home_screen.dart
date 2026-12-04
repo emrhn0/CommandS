@@ -26,6 +26,7 @@ import '../widgets/quick_search.dart';
 import '../l10n/strings.dart';
 
 const double _collapsedSidebarWidth = 30;
+const double _sidebarGripWidth = 7;
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -160,26 +161,54 @@ class _HomeScreenState extends State<HomeScreen> {
         onPointerHover: (e) => lastPointerPosition = e.position,
         onPointerMove: (e) => lastPointerPosition = e.position,
         onPointerDown: (e) => lastPointerPosition = e.position,
-        child: Stack(
-          children: [
-            _buildLayout(context, width, sidebarVisible),
-            if (!sidebarVisible)
-              const Positioned(top: 0, bottom: 0, left: 0, child: _CollapsedSidebarRail()),
-          ],
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            final sidebarSpace = bounds.maxWidth - 340 - _sidebarGripWidth;
+            final sidebarFits = sidebarSpace >= AppState.minSidebarWidth &&
+                bounds.maxHeight >= 220;
+            final showSidebar = sidebarVisible && sidebarFits;
+            // At the size of a title strip, there is no room for pane
+            // controls. The session controllers keep running in AppState.
+            final showBody = bounds.maxWidth >= 250 && bounds.maxHeight >= 140;
+            return Stack(
+              children: [
+                _buildLayout(
+                  context,
+                  width: showSidebar ? width.clamp(0.0, sidebarSpace) : 0,
+                  sidebarVisible: showSidebar,
+                  showBody: showBody,
+                  showSearch: bounds.maxWidth >= 460,
+                ),
+                if (showBody && !showSidebar)
+                  Positioned(
+                    top: 0, bottom: 0, left: 0,
+                    child: _CollapsedSidebarRail(canExpand: sidebarFits),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildLayout(BuildContext context, double width, bool sidebarVisible) {
+  Widget _buildLayout(
+    BuildContext context, {
+    required double width,
+    required bool sidebarVisible,
+    required bool showBody,
+    required bool showSearch,
+  }) {
     return SizedBox.expand(
       child: Column(
         children: [
           CustomTitleBar(
             showLeadingBranding: sidebarVisible,
-            center: const _TitleSearchBox(),
+            center: showSearch
+                ? const _TitleSearchBox()
+                : showBody ? const SizedBox.shrink() : null,
           ),
-          Expanded(
+          if (showBody) Expanded(
             child: Row(
               children: [
                 if (sidebarVisible) SizedBox(
@@ -299,7 +328,7 @@ class _SidebarResizerState extends State<_SidebarResizer> {
         onDoubleTap: () => app.setSidebarWidth(AppState.defaultSidebarWidth, save: true),
         // A wider grip than the 1px line it draws, so it is easy to catch.
         child: SizedBox(
-          width: 7,
+          width: _sidebarGripWidth,
           child: Center(
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 120),
@@ -465,7 +494,9 @@ class RailBrand extends StatelessWidget {
 
 /// Keeps Settings and the show button available when the panel is hidden.
 class _CollapsedSidebarRail extends StatelessWidget {
-  const _CollapsedSidebarRail();
+  const _CollapsedSidebarRail({required this.canExpand});
+
+  final bool canExpand;
 
   @override
   Widget build(BuildContext context) {
@@ -498,7 +529,7 @@ class _CollapsedSidebarRail extends StatelessWidget {
               ),
             ),
           ),
-          Container(
+          if (canExpand) Container(
             height: 30,
             alignment: Alignment.centerLeft,
             padding: const EdgeInsets.only(left: 4),

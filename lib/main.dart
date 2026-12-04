@@ -56,7 +56,6 @@ void main() async {
   await windowManager.waitUntilReadyToShow(
     const WindowOptions(
       size: Size(1280, 800),
-      minimumSize: Size(900, 600),
       title: appName,
       // Replaced by CustomTitleBar — the native caption only showed the OS
       // accent color (orange here) behind plain system buttons, nothing
