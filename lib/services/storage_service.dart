@@ -339,6 +339,9 @@ class StorageService {
             if (c.deviceManual) 'deviceManual': 'true',
             if (c.credentialProfileId != null) 'credentialProfileId': c.credentialProfileId!,
             if (c.answerLoginQuestionYes) 'answerLoginQuestionYes': 'true',
+            for (final kind in SshAlgorithmKind.values)
+              if (c.sshAlgorithms[kind].isNotEmpty)
+                'sshAlgorithm-${kind.name}': c.sshAlgorithms[kind].join(','),
           });
         }
       });
@@ -392,6 +395,11 @@ class StorageService {
         deviceManual: e.getAttribute('deviceManual') == 'true',
         credentialProfileId: e.getAttribute('credentialProfileId'),
         answerLoginQuestionYes: e.getAttribute('answerLoginQuestionYes') == 'true',
+        sshAlgorithms: SshAlgorithms({
+          for (final kind in SshAlgorithmKind.values)
+            if (e.getAttribute('sshAlgorithm-${kind.name}') case final String names)
+              kind: names.split(','),
+        }),
       );
     }).toList();
     final layouts = <SavedLayout>[];

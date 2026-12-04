@@ -1,5 +1,7 @@
 import 'package:commands/models/models.dart';
 import 'package:commands/providers/app_state.dart';
+import 'package:commands/services/open_ssh_algorithms.dart';
+import 'package:commands/services/pty_session.dart';
 import 'package:commands/services/storage_service.dart';
 import 'package:commands/theme/app_theme.dart';
 import 'package:commands/widgets/app_dialog.dart';
@@ -10,6 +12,74 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('SSH algorithm selection saves, reloads and resets from the connection editor', (tester) async {
+    final ssh = PtySessionController.openSshExecutable;
+    tester.view.physicalSize = const Size(1000, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final app = AppState();
+    await app.ready;
+    addTearDown(app.dispose);
+    app.connections.add(SavedConnection(name: 'DEVICE-01', host: '192.0.2.10'));
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => showEditConnectionDialog(context, app.connections.single),
+            child: const Text('open'),
+          ),
+        )),
+      ),
+    ));
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+    final settings = find.byKey(const Key('ssh-algorithms'));
+    Future<void> openAlgorithms() async {
+      await tester.ensureVisible(settings);
+      await tester.tap(settings);
+      await tester.runAsync(() async {
+        await tester.pump();
+        await OpenSshAlgorithms.catalog(ssh!);
+      });
+      await tester.pumpAndSettle();
+    }
+    final apply = find.text('Apply');
+    final save = find.widgetWithText(OutlinedButton, 'Save');
+    await tap(find.text('open'));
+    await openAlgorithms();
+    await tap(find.text('aes128-ctr'));
+    await tap(find.text('MAC'));
+    final mac = find.text('hmac-sha2-256');
+    await tester.scrollUntilVisible(mac, 140, scrollable: find.descendant(
+      of: find.byType(ListView), matching: find.byType(Scrollable),
+    ));
+    await tap(mac);
+    await tap(apply);
+    expect(find.text('Custom'), findsOneWidget);
+    await tap(save);
+    final storage = StorageService();
+    final saved = (await storage.loadConnections()).single.sshAlgorithms;
+    expect(saved[SshAlgorithmKind.cipher], ['aes128-ctr']);
+    expect(saved[SshAlgorithmKind.mac], ['hmac-sha2-256']);
+    expect(saved[SshAlgorithmKind.kex], isEmpty);
+    await tap(find.text('open'));
+    await openAlgorithms();
+    expect(tester.widget<CheckboxListTile>(
+      find.widgetWithText(CheckboxListTile, 'aes128-ctr'),
+    ).value, isTrue);
+    await tap(find.text('Reset to default'));
+    await tap(apply);
+    await tap(save);
+    expect((await storage.loadConnections()).single.sshAlgorithms.isDefault, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  }, skip: PtySessionController.openSshExecutable == null);
+
   Finder secretField(String label) => find.descendant(
     of: find.ancestor(of: find.text(label), matching: find.byType(LabeledField)),
     matching: find.byType(TextField),

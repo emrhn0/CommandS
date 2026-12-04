@@ -1492,6 +1492,7 @@ class AppState extends ChangeNotifier {
       rememberPassword: source.rememberPassword,
       password: source.password,
       enablePassword: source.enablePassword,
+      sshAlgorithms: source.sshAlgorithms,
       folderId: source.folderId,
       protocol: source.protocol,
       domain: source.domain,
@@ -1797,6 +1798,7 @@ class AppState extends ChangeNotifier {
             username: conn.username,
             password: conn.rememberPassword ? conn.password : '',
             enablePassword: ssh ? conn.enablePassword : '',
+            sshAlgorithms: conn.sshAlgorithms,
             tabTitle: conn.name,
             recordByDefault: conn.recordSessionByDefault,
           )
@@ -1996,7 +1998,10 @@ class AppState extends ChangeNotifier {
     if (id != null && connections.any((c) => c.id == id)) return null;
     final c = tab.controller;
     if (c is PtySessionController) {
-      return SavedConnection(name: c.host, host: c.host, port: c.port, protocol: c.protocol);
+      return SavedConnection(
+        name: c.host, host: c.host, port: c.port, protocol: c.protocol,
+        sshAlgorithms: c.sshAlgorithms,
+      );
     }
     final SavedConnection? rdp = c is RdpSessionController
         ? c.conn

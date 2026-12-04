@@ -1,5 +1,9 @@
 import 'package:uuid/uuid.dart';
 
+import 'ssh_algorithms.dart';
+
+export 'ssh_algorithms.dart';
+
 const _uuid = Uuid();
 
 enum ConnectionProtocol {
@@ -132,6 +136,7 @@ class SavedConnection {
   /// acknowledgement) is answered yes by itself, and the saved password
   /// typed after it. Set when the user answers yes and keeps "Remember".
   bool answerLoginQuestionYes;
+  SshAlgorithms sshAlgorithms;
 
   SavedConnection({
     String? id,
@@ -153,6 +158,7 @@ class SavedConnection {
     this.autoNamePending = false,
     this.credentialProfileId,
     this.answerLoginQuestionYes = false,
+    this.sshAlgorithms = const SshAlgorithms.defaults(),
   }) : id = id ?? _uuid.v4(),
        port = port ?? protocol.defaultPort;
 
@@ -176,6 +182,7 @@ class SavedConnection {
         if (autoNamePending) 'autoNamePending': true,
         if (credentialProfileId != null) 'credentialProfileId': credentialProfileId,
         if (answerLoginQuestionYes) 'answerLoginQuestionYes': true,
+        if (!sshAlgorithms.isDefault) 'sshAlgorithms': sshAlgorithms.toJson(),
       };
 
   factory SavedConnection.fromJson(Map<String, dynamic> json) => SavedConnection(
@@ -198,6 +205,7 @@ class SavedConnection {
         autoNamePending: json['autoNamePending'] as bool? ?? false,
         credentialProfileId: json['credentialProfileId'] as String?,
         answerLoginQuestionYes: json['answerLoginQuestionYes'] as bool? ?? false,
+        sshAlgorithms: SshAlgorithms.fromJson(json['sshAlgorithms']),
       );
 
   String get label => '$name - $host';
