@@ -48,7 +48,14 @@ class TerminalTabsArea extends StatelessWidget {
 
     if (app.tabs.isEmpty) return WelcomePanel(sidebarVisible: sidebarVisible);
 
-    final layout = app.paneLayout ?? PaneLeaf(app.tabs[app.activeTabIndex.clamp(0, app.tabs.length - 1)].id);
+    final savedLayout = app.paneLayout ?? PaneLeaf(app.tabs[app.activeTabIndex.clamp(0, app.tabs.length - 1)].id);
+    final window = MediaQuery.sizeOf(context);
+    final compactTab = savedLayout is PaneSplit && (window.width < 500 || window.height < 270)
+        ? app.commandTab
+        : null;
+    // Keep the split in AppState; show the focused pane when its neighbours
+    // and their controls would leave too little room for the session.
+    final layout = compactTab == null ? savedLayout : PaneLeaf(compactTab.id);
 
     return Column(
       children: [
