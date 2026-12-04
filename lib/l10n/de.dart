@@ -37,8 +37,9 @@ const german = <String, String>{
   'Session logs': 'Sitzungsprotokolle',
   'Other': 'Sonstiges',
   'Record session automatically': 'Sitzung automatisch aufzeichnen',
-  'SSH output is saved as UTF-8 under <host>/<YYYY-MM-DD>/<HH-mm-ss>.log.':
-      'Die SSH-Ausgabe wird als UTF-8 unter <host>/<YYYY-MM-DD>/<HH-mm-ss>.log gespeichert.',
+  'Terminal output is saved as UTF-8 text, grouped by connection or serial port.':
+      'Die Terminalausgabe wird als UTF-8-Text gespeichert, gruppiert nach Verbindung oder seriellem Anschluss.',
+  'Record serial sessions automatically': 'Serielle Sitzungen automatisch aufzeichnen',
   'Choose log folder': 'Protokollordner wählen',
   'The log folder {path} no longer exists. Choose a log folder in Settings > Session logs.':
       'Der Protokollordner {path} existiert nicht mehr. Wählen Sie unter Einstellungen > Sitzungsprotokolle einen Protokollordner.',
@@ -50,7 +51,6 @@ const german = <String, String>{
   'Include history': 'Verlauf einbeziehen',
   'Start recording': 'Aufzeichnung starten',
   'Skipped "{name}": the name is not allowed on this computer.': '"{name}" übersprungen: Der Name ist auf diesem Computer nicht erlaubt.',
-  'Record SSH session': 'SSH-Sitzung aufzeichnen',
   'Session recording is on': 'Sitzungsaufzeichnung läuft',
   'Session recording failed': 'Sitzungsaufzeichnung fehlgeschlagen',
   'Session recording stopped: {error}': 'Sitzungsaufzeichnung beendet: {error}',

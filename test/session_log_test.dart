@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:commands/providers/app_state.dart';
@@ -7,6 +8,7 @@ import 'package:commands/screens/settings_screen.dart';
 import 'package:commands/services/open_path.dart';
 import 'package:commands/services/pane_layout.dart';
 import 'package:commands/services/pty_session.dart';
+import 'package:commands/services/serial_session.dart';
 import 'package:commands/services/session_log.dart';
 import 'package:commands/services/storage_service.dart';
 import 'package:commands/widgets/terminal_tabs.dart';
@@ -160,33 +162,133 @@ void main() {
     );
   });
 
-  test('enabled SSH starts a log when the session begins', () async {
-    final session = PtySessionController(
-      host: '192.0.2.10',
-      port: 22,
+  for (final protocol in [ConnectionProtocol.ssh, ConnectionProtocol.telnet]) {
+    test('enabled ${protocol.label} starts a log when the session begins', () async {
+      final session = PtySessionController(
+        host: '192.0.2.10',
+        port: protocol.defaultPort,
+        protocol: protocol,
+        recordByDefault: true,
+        startImmediately: false,
+      );
+      session.debugSetStatus(SessionStatus.running);
+      session.debugReceiveOutput('first banner line\n');
+      for (var i = 0; i < 50 && session.recordingPath.value == null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      final path = session.recordingPath.value;
+      expect(path, isNotNull);
+      session.debugReceiveOutput('ready\n');
+      await session.stopRecording();
+      expect(await File(path!).readAsString(), 'first banner line\nready\n');
+      session.dispose();
+
+      final disabled = PtySessionController(
+        host: '192.0.2.11',
+        port: protocol.defaultPort,
+        protocol: protocol,
+        startImmediately: false,
+      );
+      disabled.debugSetStatus(SessionStatus.running);
+      expect(disabled.recordingPath.value, isNull);
+      disabled.dispose();
+    });
+  }
+
+  test('automatic Serial logging groups output by port and flushes it on disconnect', () async {
+    final session = SerialSessionController(
+      port: '/dev/tty.example',
       recordByDefault: true,
       startImmediately: false,
     );
+    addTearDown(session.dispose);
     session.debugSetStatus(SessionStatus.running);
-    session.debugReceiveOutput('first banner line\n');
+    final bytes = utf8.encode('önce\r\n');
+    session.debugReceiveBytes(bytes.take(1).toList());
+    session.debugReceiveBytes(bytes.skip(1).toList());
     for (var i = 0; i < 50 && session.recordingPath.value == null; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    final path = session.recordingPath.value;
-    expect(path, isNotNull);
-    session.debugReceiveOutput('ready\n');
-    await session.stopRecording();
-    expect(await File(path!).readAsString(), 'first banner line\nready\n');
-    session.dispose();
+    final path = session.recordingPath.value!;
+    expect(File(path).parent.path, [root.path, 'Serial', 'tty.example'].join(Platform.pathSeparator));
 
-    final disabled = PtySessionController(
-      host: '192.0.2.11',
-      port: 22,
-      startImmediately: false,
-    );
-    disabled.debugSetStatus(SessionStatus.running);
-    expect(disabled.recordingPath.value, isNull);
-    disabled.dispose();
+    // The last bytes are still queued when the adapter disconnects.
+    session.debugReceiveBytes(utf8.encode('son satır'));
+    session.debugSetStatus(SessionStatus.closed);
+    expect(session.recordingPath.value, isNull);
+    await session.stopRecording();
+    expect(await File(path).readAsString(), 'önce\r\nson satır');
+  });
+
+  testWidgets('the Serial tab can record with history and save the log', (tester) async {
+    final app = AppState();
+    await app.ready;
+    final serial = SerialSessionController(port: 'COM3', startImmediately: false)
+      ..debugSetStatus(SessionStatus.running);
+    app.tabs.add(OpenTab(id: 'serial', controller: serial));
+    app.setActiveTab(0);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: const MaterialApp(home: Scaffold(body: TerminalTabsArea())),
+    ));
+
+    serial.debugReceiveBytes(utf8.encode('earlier serial output\r\n'));
+    await tester.pump(const Duration(milliseconds: 20));
+    final toolbar = find.byKey(const ValueKey('session-log-button'));
+    await tester.tap(toolbar);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('session-log-include-history')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('session-log-start')));
+    await tester.pump();
+    for (var i = 0; i < 100 && serial.recordingPath.value == null; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    final path = serial.recordingPath.value!;
+    serial.terminal.textInput('typed locally');
+    serial.debugReceiveBytes(utf8.encode('new serial output\r\n'));
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.tap(toolbar);
+    await tester.pump();
+    for (var i = 0; i < 100 && find.text('Open file').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(find.text('Open file'), findsOneWidget);
+    expect(await tester.runAsync(() => File(path).readAsString()), 'earlier serial output\r\nnew serial output\r\n');
+    await tester.pumpWidget(const SizedBox());
+    serial.dispose();
+    app.dispose();
+  });
+
+  testWidgets('automatic Serial recording is opt-in and survives reload', (tester) async {
+    const windowManager = MethodChannel('window_manager');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(windowManager, (call) async => call.method == 'isMaximized' ? false : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(windowManager, null));
+    final app = AppState();
+    await app.ready;
+    final serial = SerialSessionController(port: 'COM3', startImmediately: false);
+    app.tabs.add(OpenTab(id: 'serial', controller: serial));
+    addTearDown(serial.dispose);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.sessionLogs)),
+    ));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('record-serial-sessions'));
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(serial.recordByDefault, isTrue, reason: 'also applies on reconnect');
+    final reloaded = AppState();
+    await reloaded.ready;
+    expect(reloaded.recordSerialSessions, isTrue);
+    reloaded.dispose();
+    await tester.pumpWidget(const SizedBox());
+    app.dispose();
   });
 
   test(
@@ -612,12 +714,8 @@ void main() {
       tabTitle: 'DEVICE-01',
       startImmediately: false,
     )..status = SessionStatus.running;
-    final second = PtySessionController(
-      host: '192.0.2.11',
-      port: 22,
-      tabTitle: 'DEVICE-02',
-      startImmediately: false,
-    )..status = SessionStatus.running;
+    final second = SerialSessionController(port: 'COM3', startImmediately: false)
+      ..debugSetStatus(SessionStatus.running);
     app.tabs.addAll([
       OpenTab(id: 'a', controller: first),
       OpenTab(id: 'b', controller: second),

@@ -35,8 +35,9 @@ click; on macOS it opens the download page.
 - **Folder tree** that works like Explorer: click to select, double click to
   connect, drag to reorganise.
 - **SFTP file manager** next to any SSH session.
-- **Session logs**: record a session to a plain text file, and open it from
-  the message shown when recording stops.
+- **Session logs**: record SSH, Telnet or serial output to a plain text file,
+  with optional terminal history. Enable automatic serial recording in
+  **Settings > Session logs**.
 - **Import** from JSON, XML or CSV, including exports from Remote Desktop
   Manager. **Export** whenever you like.
 - **Search** inside a terminal (Ctrl+Shift+F), and **quick search** over all

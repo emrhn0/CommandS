@@ -18,6 +18,7 @@ import '../services/rdp_session.dart';
 import '../services/serial_session.dart';
 import '../services/session_controller.dart';
 import '../services/session_log.dart';
+import '../services/terminal_recording.dart';
 import '../services/terminal_appearance.dart';
 import '../theme/app_theme.dart';
 import 'context_menu.dart';
@@ -142,10 +143,10 @@ class _TabBarRow extends StatelessWidget {
     final activeIds = app.paneLayout == null
         ? {app.tabs[app.activeTabIndex.clamp(0, app.tabs.length - 1)].id}
         : tabIdsInLayout(app.paneLayout);
-    final sshSessions = [
+    final recordableSessions = [
       for (final tab in app.tabs)
-        if (activeIds.contains(tab.id) && tab.controller is PtySessionController)
-          tab.controller as PtySessionController,
+        if (activeIds.contains(tab.id) && tab.controller is TerminalRecording)
+          tab.controller as TerminalRecording,
     ];
     return LayoutBuilder(builder: (context, constraints) => SizedBox(
       height: 36,
@@ -161,8 +162,8 @@ class _TabBarRow extends StatelessWidget {
           ),
           if (app.activeGroupId != null) _SeparateButton(groupId: app.activeGroupId!),
           // Over a split each pane has its own record button on its bar.
-          if (sshSessions.isNotEmpty && app.paneLayout is! PaneSplit)
-            _SessionLogButton(sessions: sshSessions, compact: constraints.maxWidth < 1100),
+          if (recordableSessions.isNotEmpty && app.paneLayout is! PaneSplit)
+            _SessionLogButton(sessions: recordableSessions, compact: constraints.maxWidth < 1100),
           _SplitViewButton(active: app.activeGroupId != null,
               enabled: app.tabs.length > 1, compact: constraints.maxWidth < 1100),
         ],
@@ -356,7 +357,7 @@ class _RecordOptionsEntryState extends State<_RecordOptionsEntry> {
 }
 
 /// Starts recording [session], or stops it and says where the log is.
-Future<void> _toggleRecording(BuildContext context, PtySessionController session) async {
+Future<void> _toggleRecording(BuildContext context, TerminalRecording session) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     final current = session.recordingPath.value;
@@ -391,7 +392,7 @@ Future<void> _toggleRecording(BuildContext context, PtySessionController session
 /// session, another stops it. Red while it records.
 class _PaneRecordButton extends StatefulWidget {
   const _PaneRecordButton({required this.session, required this.tabId});
-  final PtySessionController session;
+  final TerminalRecording session;
   final String tabId;
 
   @override
@@ -476,7 +477,7 @@ class _PaneRecordButtonState extends State<_PaneRecordButton> {
 class _SessionLogButton extends StatefulWidget {
   const _SessionLogButton({required this.sessions, required this.compact});
 
-  final List<PtySessionController> sessions;
+  final List<TerminalRecording> sessions;
   final bool compact;
 
   @override
@@ -526,7 +527,7 @@ class _SessionLogButtonState extends State<_SessionLogButton> {
     });
   }
 
-  Future<void> _toggle(PtySessionController session) async {
+  Future<void> _toggle(TerminalRecording session) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
@@ -544,7 +545,7 @@ class _SessionLogButtonState extends State<_SessionLogButton> {
     }
     final box = context.findRenderObject()! as RenderBox;
     final anchor = box.localToGlobal(Offset.zero);
-    final selected = await showMenu<PtySessionController>(
+    final selected = await showMenu<TerminalRecording>(
       context: context,
       position: RelativeRect.fromLTRB(anchor.dx, anchor.dy + box.size.height, 0, 0),
       items: [
@@ -587,7 +588,7 @@ class _SessionLogButtonState extends State<_SessionLogButton> {
             ),
         ]);
         return Tooltip(
-          message: failed ? tr('Session recording failed') : active ? tr('Session recording is on') : tr('Record SSH session'),
+          message: failed ? tr('Session recording failed') : active ? tr('Session recording is on') : tr('Record session'),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
             child: widget.compact
@@ -1573,7 +1574,9 @@ class _PaneHeaderState extends State<_PaneHeader> {
           if (tab.controller is PtySessionController) ...[
             _BroadcastTick(tabId: tab.id, on: broadcasting),
             const SizedBox(width: 6),
-            _PaneRecordButton(session: tab.controller as PtySessionController, tabId: tab.id),
+          ],
+          if (tab.controller case final TerminalRecording session) ...[
+            _PaneRecordButton(session: session, tabId: tab.id),
             const SizedBox(width: 4),
           ],
           Tooltip(

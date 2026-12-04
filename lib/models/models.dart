@@ -116,7 +116,7 @@ class SavedConnection {
   String? domain; // RDP only
   bool rdpClipboard; // RDP only — redirect local clipboard to/from the session
   bool rdpWallpaper; // RDP only — show remote desktop wallpaper (off = faster)
-  bool recordSessionByDefault; // SSH only
+  bool recordSessionByDefault; // SSH and Telnet
 
   /// The kind of device, for its logo. Null until it is known.
   DeviceKind? device;

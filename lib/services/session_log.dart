@@ -276,7 +276,7 @@ class SessionLogSettings {
   }
 }
 
-/// Writes the decoded SSH output as UTF-8, in the order shown by the terminal.
+/// Writes decoded terminal output as UTF-8, in the order shown by the terminal.
 /// Keystrokes are never written here. Each file is claimed exclusively so two
 /// sessions started in the same second cannot overwrite one another.
 class SessionLogRecorder {
