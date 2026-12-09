@@ -1666,6 +1666,19 @@ class _TerminalAppearanceState extends State<_TerminalAppearance> {
             );
           },
         ),
+        const SizedBox(height: 16),
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            key: const ValueKey('highlight-keywords'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr('Colour interface states')),
+            subtitle: Text(tr('up and connected in green; down, notconnect and err-disabled in red.'),
+                style: TextStyle(fontSize: 12, color: dim)),
+            value: app.highlightKeywords,
+            onChanged: app.setHighlightKeywords,
+          ),
+        ),
       ],
     );
   }

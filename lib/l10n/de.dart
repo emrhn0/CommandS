@@ -443,6 +443,8 @@ const german = <String, String>{
   'Do not run': 'Nicht ausführen',
   'Run': 'Ausführen',
   'Allowed connections': 'Erlaubte Verbindungen',
+  'Colour interface states': 'Schnittstellenstatus einfärben',
+  'up and connected in green; down, notconnect and err-disabled in red.': 'up und connected grün; down, notconnect und err-disabled rot.',
   'Speed': 'Geschwindigkeit',
   'Serial port': 'Serieller Anschluss',
   'Baud': 'Baud',

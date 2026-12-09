@@ -441,6 +441,8 @@ const turkish = <String, String>{
   'Do not run': 'Çalıştırma',
   'Run': 'Çalıştır',
   'Allowed connections': 'İzin verilen bağlantılar',
+  'Colour interface states': 'Arayüz durumlarını renklendir',
+  'up and connected in green; down, notconnect and err-disabled in red.': 'up ve connected yeşil; down, notconnect ve err-disabled kırmızı.',
   'Speed': 'Hız',
   'Serial port': 'Seri port',
   'Baud': 'Baud',

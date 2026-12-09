@@ -11,6 +11,7 @@ import 'package:win32/win32.dart';
 import 'package:xterm/xterm.dart';
 
 import 'app_terminal.dart';
+import 'keyword_highlight.dart';
 import 'session_controller.dart';
 import 'terminal_recording.dart';
 
@@ -49,35 +50,33 @@ List<String> listSerialPorts() {
     }
   }
   if (!Platform.isWindows) return const [];
+  // Device Manager's "Ports (COM & LPT)": its names tell a cable from a port
+  // the computer keeps for itself.
   return using((arena) {
-    final key = arena<IntPtr>();
-    // Missing when no port is plugged in.
-    if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, r'HARDWARE\DEVICEMAP\SERIALCOMM'.toNativeUtf16(allocator: arena), 0,
-            KEY_READ, key) !=
-        ERROR_SUCCESS) {
-      return const <String>[];
-    }
+    final set = SetupDiGetClassDevs(GUIDFromString(GUID_DEVCLASS_PORTS, allocator: arena), nullptr, 0, DIGCF_PRESENT);
+    if (set == INVALID_HANDLE_VALUE) return const <String>[];
     final ports = <String>[];
-    final name = arena<Uint16>(256).cast<Utf16>();
-    final nameLength = arena<Uint32>();
-    final type = arena<Uint32>();
-    final data = arena<Uint8>(512);
-    final dataLength = arena<Uint32>();
+    final info = arena<SP_DEVINFO_DATA>()..ref.cbSize = sizeOf<SP_DEVINFO_DATA>();
+    final name = arena<Uint8>(1024);
     try {
-      for (var i = 0;; i++) {
-        nameLength.value = 256;
-        dataLength.value = 512;
-        if (RegEnumValue(key.value, i, name, nameLength, nullptr, type, data, dataLength) != ERROR_SUCCESS) break;
-        if (type.value != REG_SZ) continue;
-        final port = data.cast<Utf16>().toDartString(length: dataLength.value ~/ 2).replaceAll('\u0000', '');
-        if (RegExp(r'^COM\d{1,3}$').hasMatch(port)) ports.add(port);
+      for (var i = 0; SetupDiEnumDeviceInfo(set, i, info) != 0; i++) {
+        if (SetupDiGetDeviceRegistryProperty(set, info, SPDRP_FRIENDLYNAME, nullptr, name, 1024, nullptr) == 0) continue;
+        final friendly = name.cast<Utf16>().toDartString();
+        final port = RegExp(r'\((COM\d{1,3})\)\s*$').firstMatch(friendly)?.group(1);
+        if (port != null && !isBuiltInSerialPort(friendly)) ports.add(port);
       }
     } finally {
-      RegCloseKey(key.value);
+      SetupDiDestroyDeviceInfoList(set);
     }
     return ports..sort((a, b) => int.parse(a.substring(3)).compareTo(int.parse(b.substring(3))));
   });
 }
+
+/// A COM port no console cable is behind: Intel AMT's Serial over LAN and
+/// Bluetooth links, which Windows lists among the ports all the time.
+bool isBuiltInSerialPort(String friendlyName) =>
+    RegExp(r'Active Management Technology|Serial over LAN|\bSOL\b|Bluetooth', caseSensitive: false)
+        .hasMatch(friendlyName);
 
 /// A serial console (a network device's console port) in a tab.
 ///
@@ -182,12 +181,14 @@ class SerialSessionController with TerminalRecording {
     _flushTimer ??= Timer(const Duration(milliseconds: 16), _flush);
   }
 
+  final _highlight = KeywordHighlighter();
+
   void _flush() {
     _flushTimer = null;
     if (_pending.isEmpty) return;
     final text = _pending.toString();
     _pending.clear();
-    terminal.write(text);
+    terminal.write(_highlight.apply(text));
     recordTerminalOutput(text);
   }
 

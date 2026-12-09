@@ -16,6 +16,7 @@ import 'enable_prompt_watcher.dart';
 import 'host_keys.dart';
 import 'login_watcher.dart';
 import 'open_ssh_algorithms.dart';
+import 'keyword_highlight.dart';
 import 'session_controller.dart';
 import 'terminal_recording.dart';
 import 'ssh_options.dart';
@@ -990,12 +991,14 @@ class PtySessionController with TerminalRecording {
   Timer? _flushTimer;
   static const _flushEvery = Duration(milliseconds: 16);
 
+  final _highlight = KeywordHighlighter();
+
   void _flush() {
     _flushTimer = null;
     if (_pending.isEmpty) return;
     final text = _pending.toString();
     _pending.clear();
-    terminal.write(text);
+    terminal.write(_highlight.apply(text));
     recordTerminalOutput(text);
     if (!_outputController.isClosed) _outputController.add(text);
     _sniffAdd(text);

@@ -12,6 +12,7 @@ import '../app_version.dart';
 import '../l10n/collate.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
+import '../services/keyword_highlight.dart';
 import '../services/system_power.dart';
 import '../services/pane_layout.dart';
 import '../services/mac_prefs_migration.dart';
@@ -427,6 +428,7 @@ class AppState extends ChangeNotifier {
   static const _kExpandedSidebarFolders = 'commands.expandedSidebarFolders';
   static const _kCustomLayouts = 'commands.customLayouts';
   static const _kRecordSerialSessions = 'commands.recordSerialSessions';
+  static const _kHighlightKeywords = 'commands.highlightKeywords';
 
   /// Layouts drawn in Split view > Custom, offered next to the presets.
   List<CustomLayout> customLayouts = [];
@@ -557,6 +559,7 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     folderOrder = prefs.getStringList(_kFolderOrder) ?? [];
     _recordSerialSessions = prefs.getBool(_kRecordSerialSessions) ?? false;
+    KeywordHighlighter.enabled = prefs.getBool(_kHighlightKeywords) ?? true;
     try {
       final saved = jsonDecode(prefs.getString(_kCommandHotkeys) ?? '{}') as Map<String, dynamic>;
       for (final command in AppCommand.all) {
@@ -2054,6 +2057,16 @@ class AppState extends ChangeNotifier {
       if (c is MacRdpSessionController) c.tabTitle = conn.name;
     }
     notifyListeners();
+  }
+
+  /// Interface states in colour (up green, down red), Settings > Terminal.
+  bool get highlightKeywords => KeywordHighlighter.enabled;
+
+  Future<void> setHighlightKeywords(bool enabled) async {
+    KeywordHighlighter.enabled = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kHighlightKeywords, enabled);
   }
 
   bool _recordSerialSessions = false;

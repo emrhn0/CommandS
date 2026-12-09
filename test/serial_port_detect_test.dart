@@ -19,6 +19,7 @@ class _SerialApp extends AppState {
 
 void main() {
   tearDown(() => QuickConnectBar.listPorts = listSerialPorts);
+  _builtInPorts();
 
   testWidgets('a plugged-in serial cable is offered without typing its port', (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -84,4 +85,14 @@ void main() {
     final numbers = [for (final p in ports) int.parse(p.substring(3))];
     expect(numbers, [...numbers]..sort());
   }, skip: !Platform.isWindows);
+}
+
+void _builtInPorts() {
+  test('ports the computer keeps for itself are not offered', () {
+    expect(isBuiltInSerialPort('Intel(R) Active Management Technology - SOL (COM3)'), isTrue);
+    expect(isBuiltInSerialPort('Standard Serial over Bluetooth link (COM6)'), isTrue);
+    expect(isBuiltInSerialPort('USB-SERIAL CH340 (COM5)'), isFalse);
+    expect(isBuiltInSerialPort('Silicon Labs CP210x USB to UART Bridge (COM7)'), isFalse);
+    expect(isBuiltInSerialPort('Communications Port (COM1)'), isFalse);
+  });
 }
