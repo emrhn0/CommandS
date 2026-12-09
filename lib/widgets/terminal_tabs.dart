@@ -861,49 +861,56 @@ class _TabDrag {
   final bool isGroup;
 }
 
-/// A tab in the strip. It can be dragged along the strip to reorder it, like a
-/// browser's, and a plain tab can also be dragged onto the panes to split them.
-/// Shown on the tab of a session an AI agent opened over MCP, so it is clear
-/// which sessions the agent is working in. Nothing when no agent opened it.
-class _AgentMark extends StatelessWidget {
-  const _AgentMark({required this.tabIds});
+const double _agentOutlineWidth = 1.5;
+
+class _AgentSessionBuilder extends StatelessWidget {
+  const _AgentSessionBuilder({required this.tabIds, required this.builder});
+
   final List<String> tabIds;
+  final Widget Function(BuildContext, bool) builder;
 
   @override
   Widget build(BuildContext context) {
     final gateway = context.watch<McpServer?>()?.gateway;
-    if (gateway is! AppMcpGateway) return const SizedBox.shrink();
+    if (gateway is! AppMcpGateway) return builder(context, false);
     return ListenableBuilder(
       listenable: gateway,
-      builder: (context, _) {
-        if (!tabIds.any(gateway.isAgentTab)) return const SizedBox.shrink();
-        final accent = Theme.of(context).colorScheme.primary;
-        return Tooltip(
-          message: tr('Opened by an AI agent over MCP'),
-          child: Container(
-            key: const ValueKey('tab-agent-mark'),
-            margin: const EdgeInsets.only(left: 4, right: 4),
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: accent.withValues(alpha: 0.5)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.smart_toy_outlined, size: 11, color: accent),
-                const SizedBox(width: 3),
-                Text('AI', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: accent)),
-              ],
-            ),
-          ),
-        );
-      },
+      builder: (context, _) => builder(context, tabIds.any(gateway.isAgentTab)),
     );
   }
 }
 
+class _AgentMark extends StatelessWidget {
+  const _AgentMark();
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    return Tooltip(
+      message: tr('Opened by an AI agent over MCP'),
+      child: Container(
+        key: const ValueKey('session-agent-mark'),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: accent.withValues(alpha: 0.5)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.smart_toy_outlined, size: 11, color: accent),
+            const SizedBox(width: 3),
+            Text('AI', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: accent)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A tab in the strip. It can be dragged along the strip to reorder it, like a
+/// browser's, and a plain tab can also be dragged onto the panes to split them.
 class _TabChip extends StatefulWidget {
   const _TabChip({
     super.key,
@@ -968,7 +975,7 @@ class _TabChipState extends State<_TabChip> {
     super.dispose();
   }
 
-  Widget _chip(BuildContext context) {
+  Widget _chip(BuildContext context, bool agent) {
     final scheme = Theme.of(context).colorScheme;
     final palette = AppPalette.of(context);
     final active = widget.active;
@@ -978,6 +985,8 @@ class _TabChipState extends State<_TabChip> {
     // line along its foot is the folder's colour (thicker when in use), or
     // the accent for a tab in use without one.
     final line = folder ?? (active ? scheme.primary : null);
+    final fill = active ? Color.alphaBlend(palette.text.withAlpha(0x24), palette.panelAlt) : palette.panelAlt;
+    final radius = BorderRadius.circular(8);
     final row = Row(
         mainAxisSize: MainAxisSize.max,
         children: [
@@ -1018,7 +1027,6 @@ class _TabChipState extends State<_TabChip> {
               ),
             ),
           ),
-          _AgentMark(tabIds: widget.tabIds),
           InkWell(
             onTap: widget.onClose,
             child: const Padding(padding: EdgeInsets.all(2), child: Icon(Icons.close, size: 14)),
@@ -1032,20 +1040,43 @@ class _TabChipState extends State<_TabChip> {
       margin: const EdgeInsets.only(right: 4, top: 4, bottom: 4),
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: active ? Color.alphaBlend(palette.text.withAlpha(0x24), palette.panelAlt) : palette.panelAlt,
-        borderRadius: BorderRadius.circular(8),
+        color: fill,
+        borderRadius: radius,
       ),
       child: Stack(
         children: [
           Positioned.fill(
             child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: row),
           ),
-          if (line != null)
+          if (agent)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  key: const ValueKey('tab-agent-outline'),
+                  decoration: BoxDecoration(
+                    borderRadius: radius,
+                    border: Border.all(
+                      color: scheme.primary.withValues(alpha: 0.75),
+                      width: _agentOutlineWidth,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // The original stripe covers the bottom of the outline. When an
+          // inactive tab has no stripe, its background covers that edge.
+          if (line != null || agent)
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              child: Container(key: const ValueKey('tab-underline'), height: active ? 3 : 2, color: line),
+              child: IgnorePointer(
+                child: Container(
+                  key: line == null ? null : const ValueKey('tab-underline'),
+                  height: active ? 3 : 2,
+                  color: line ?? fill,
+                ),
+              ),
             ),
         ],
       ),
@@ -1087,14 +1118,23 @@ class _TabChipState extends State<_TabChip> {
   @override
   Widget build(BuildContext context) {
     final accent = Theme.of(context).colorScheme.primary;
-    final Widget chip = GestureDetector(
-      onTap: widget.onTap,
-      onSecondaryTapDown: (d) => widget.onMenu(d.globalPosition),
-      child: _chip(context),
+    final content = _AgentSessionBuilder(
+      tabIds: widget.tabIds,
+      builder: (context, agent) {
+        final chip = GestureDetector(
+          onTap: widget.onTap,
+          onSecondaryTapDown: (d) => widget.onMenu(d.globalPosition),
+          child: _chip(context, agent),
+        );
+        final tooltip = [
+          ?widget.tooltip,
+          if (agent) tr('Opened by an AI agent over MCP'),
+        ].join('\n');
+        return tooltip.isEmpty
+            ? chip
+            : Tooltip(message: tooltip, waitDuration: const Duration(milliseconds: 600), child: chip);
+      },
     );
-    final content = widget.tooltip == null
-        ? chip
-        : Tooltip(message: widget.tooltip!, waitDuration: const Duration(milliseconds: 600), child: chip);
     return DragTarget<_TabDrag>(
       onWillAcceptWithDetails: (d) => !d.data.tabIds.any(widget.tabIds.contains),
       onMove: (d) => _setDropAfter(_isAfter(d)),
@@ -1577,7 +1617,6 @@ class _PaneHeaderState extends State<_PaneHeader> {
           Expanded(
             child: Text(title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5)),
           ),
-          _AgentMark(tabIds: [tab.id]),
           if (tab.controller is PtySessionController) ...[
             _BroadcastTick(tabId: tab.id, on: broadcasting),
             const SizedBox(width: 6),
@@ -1612,7 +1651,24 @@ class _PaneHeaderState extends State<_PaneHeader> {
         onDragEnd: (_) => _dragEnded(),
         onDraggableCanceled: (_, _) => _dragEnded(),
         feedback: _TabDragFeedback(title: title, icon: _tabIcon(tab)),
-        child: Opacity(opacity: _dragging ? 0.45 : 1, child: bar),
+        child: Opacity(
+          opacity: _dragging ? 0.45 : 1,
+          child: _AgentSessionBuilder(
+            tabIds: [tab.id],
+            builder: (context, agent) {
+              if (!agent) return bar;
+              final edge = BorderSide(
+                color: scheme.primary.withValues(alpha: 0.75),
+                width: _agentOutlineWidth,
+              );
+              return DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: BoxDecoration(border: Border(top: edge, left: edge, right: edge)),
+                child: bar,
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -2702,26 +2758,31 @@ class _SessionStatusBarState extends State<SessionStatusBar> {
         ),
       ],
     );
-    final times = Wrap(
-      alignment: WrapAlignment.end,
-      spacing: 12,
-      runSpacing: 2,
-      children: [
-        Text(
-          tr('Session: {duration}', {
-            'duration': session == null ? '—' : SessionStatusBar.durationLabel(session),
-          }),
-          key: const Key('session-status-duration'),
-          style: style,
-        ),
-        Text(
-          tr('Total: {duration}', {
-            'duration': SessionStatusBar.durationLabel(now.difference(widget.tab.openedAt)),
-          }),
-          key: const Key('session-status-total'),
-          style: style,
-        ),
-      ],
+    final times = _AgentSessionBuilder(
+      tabIds: [widget.tab.id],
+      builder: (_, agent) => Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 2,
+        children: [
+          Text(
+            tr('Session: {duration}', {
+              'duration': session == null ? '—' : SessionStatusBar.durationLabel(session),
+            }),
+            key: const Key('session-status-duration'),
+            style: style,
+          ),
+          Text(
+            tr('Total: {duration}', {
+              'duration': SessionStatusBar.durationLabel(now.difference(widget.tab.openedAt)),
+            }),
+            key: const Key('session-status-total'),
+            style: style,
+          ),
+          if (agent) const _AgentMark(),
+        ],
+      ),
     );
     return Container(
       key: const Key('session-status-bar'),

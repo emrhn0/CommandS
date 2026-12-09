@@ -9,13 +9,15 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('a tab the agent opened is marked AI; the user\'s own tab is not', (tester) async {
+  testWidgets('the AI outline keeps the folder stripe and the badge follows the active agent session', (tester) async {
     SharedPreferences.setMockInitialValues({});
     PtySessionController.checkReachability = false;
     addTearDown(() => PtySessionController.checkReachability = true);
     final app = AppState();
     await tester.pump();
-    app.connections = [SavedConnection(id: 'c1', name: 'DEVICE-01', host: '192.0.2.10', username: 'user1')];
+    const folderColor = Color(0xFFE6B94A);
+    app.folders = [ConnectionFolder(id: 'f1', name: 'CUSTOMER-A', color: 0xFFE6B94A)];
+    app.connections = [SavedConnection(id: 'c1', name: 'DEVICE-01', host: '192.0.2.10', folderId: 'f1')];
     final gateway = AppMcpGateway(app);
     await tester.runAsync(gateway.load);
     await tester.runAsync(() => gateway.setAllowed('c1', true));
@@ -33,18 +35,45 @@ void main() {
 
     await tester.runAsync(() => app.openConnection(app.connections.first));
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byKey(const ValueKey('tab-agent-mark')), findsNothing);
+    final own = app.tabs.single.id;
+    final mark = find.byKey(const ValueKey('session-agent-mark'));
+    final outline = find.byKey(const ValueKey('tab-agent-outline'));
+    expect(mark, findsNothing);
+    expect(outline, findsNothing);
 
     final session = await tester.runAsync(() => gateway.openConnection('DEVICE-01'));
     await tester.pump(const Duration(milliseconds: 50));
-    final mark = find.byKey(const ValueKey('tab-agent-mark'));
+    final agentTab = find.byKey(ValueKey('tab-$session'));
     expect(mark, findsOneWidget);
     expect(find.text('AI'), findsOneWidget);
-    // On the agent's tab, not the user's.
+    final total = find.byKey(const Key('session-status-total'));
+    expect(tester.getRect(mark).left, greaterThan(tester.getRect(total).right));
     expect(
-      find.ancestor(of: mark, matching: find.byKey(ValueKey('tab-$session'))),
+      find.ancestor(of: mark, matching: find.byType(SessionStatusBar)),
       findsOneWidget,
     );
+    expect(find.descendant(of: agentTab, matching: find.text('AI')), findsNothing);
+    expect(find.descendant(of: agentTab, matching: outline), findsOneWidget);
+    final stripe = find.descendant(of: agentTab, matching: find.byKey(const ValueKey('tab-underline')));
+    expect(tester.widget<Container>(stripe).color, folderColor);
+    final accent = Theme.of(tester.element(mark)).colorScheme.primary;
+    final border = (tester.widget<DecoratedBox>(outline).decoration as BoxDecoration).border as Border;
+    expect(border.top.color, accent.withValues(alpha: 0.75));
+    expect(border.top.width, 1.5);
+
+    await tester.tap(find.byKey(ValueKey('tab-$own')));
+    await tester.pump();
+    expect(mark, findsNothing);
+    expect(outline, findsOneWidget);
+    expect(find.descendant(of: find.byKey(ValueKey('tab-$own')), matching: outline), findsNothing);
+
+    await tester.tap(agentTab);
+    await tester.pump();
+    expect(mark, findsOneWidget);
+    gateway.close();
+    await tester.pump();
+    expect(mark, findsNothing);
+    expect(outline, findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     gateway.close();
