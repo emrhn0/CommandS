@@ -55,6 +55,9 @@ class _QuickConnectBarState extends State<QuickConnectBar> {
   /// Serial ports plugged in, refreshed every two seconds so a cable that
   /// is plugged in or out shows up without looking in Device Manager.
   List<String> _ports = const [];
+
+  /// The speed a serial port opens at, unless one is typed after a colon.
+  int _baud = SerialSessionController.defaultBaud;
   Timer? _portTimer;
 
   @override
@@ -101,7 +104,7 @@ class _QuickConnectBarState extends State<QuickConnectBar> {
     if (raw.isEmpty) return;
     final app = context.read<AppState>();
     if (_protocol == QuickProtocol.serial) {
-      final target = parseSerialTarget(raw, windows: Platform.isWindows);
+      final target = parseSerialTarget(raw.contains(':') ? raw : '$raw:$_baud', windows: Platform.isWindows);
       if (target == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(tr('Type the port number, e.g. 3 for COM3 (3:115200 sets the speed).'))),
@@ -228,6 +231,19 @@ class _QuickConnectBarState extends State<QuickConnectBar> {
                   ),
                 ),
               ),
+              if (serial) ...[
+                const SizedBox(width: 6),
+                _MenuPicker(
+                  tooltip: tr('Speed'),
+                  label: _baud.toString(),
+                  header: tr('Speed'),
+                  actions: [
+                    for (final baud in SerialSessionController.commonBauds)
+                      MenuAction('$baud', baud.toString(), Icons.speed, checked: baud == _baud),
+                  ],
+                  onPicked: (key) => setState(() => _baud = int.parse(key)),
+                ),
+              ],
               const SizedBox(width: 6),
               _ProtocolPicker(value: _protocol, onChanged: _setProtocol),
             ],
@@ -263,6 +279,64 @@ class _QuickConnectBarState extends State<QuickConnectBar> {
               child: Text(tr('Telnet is not encrypted.'), style: theme.textTheme.bodySmall),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// A compact button that opens a desktop menu, like the protocol picker.
+class _MenuPicker extends StatelessWidget {
+  const _MenuPicker({
+    required this.tooltip,
+    required this.label,
+    required this.header,
+    required this.actions,
+    required this.onPicked,
+  });
+  final String tooltip;
+  final String label;
+  final String header;
+  final List<MenuAction> actions;
+  final ValueChanged<String> onPicked;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: theme.inputDecorationTheme.fillColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(6),
+          side: BorderSide(color: theme.dividerColor),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Builder(
+          builder: (context) => InkWell(
+            onTap: () async {
+              final box = context.findRenderObject() as RenderBox;
+              final picked = await showContextMenu(
+                context,
+                anchor: box.localToGlobal(Offset.zero) & box.size,
+                header: header,
+                minWidth: 120,
+                actions: actions,
+              );
+              if (picked != null) onPicked(picked);
+            },
+            child: Container(
+              height: 28,
+              padding: const EdgeInsets.only(left: 8, right: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  const Icon(Icons.expand_more, size: 16),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -316,11 +390,14 @@ class _ProtocolPickerState extends State<_ProtocolPicker> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(widget.value.icon, size: 13),
-                const SizedBox(width: 5),
-                Text(
-                  tr(widget.value.label),
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-                ),
+                // Serial needs the room for its speed; "COM" in the field already says serial.
+                if (widget.value != QuickProtocol.serial) ...[
+                  const SizedBox(width: 5),
+                  Text(
+                    tr(widget.value.label),
+                    style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
+                ],
                 const SizedBox(width: 2),
                 const Icon(Icons.expand_more, size: 16),
               ],

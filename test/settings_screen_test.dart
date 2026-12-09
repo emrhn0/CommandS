@@ -5,6 +5,7 @@ import 'package:commands/providers/app_state.dart';
 import 'package:commands/screens/settings_screen.dart';
 import 'package:commands/services/system_power.dart';
 import 'package:commands/theme/app_theme.dart';
+import 'package:commands/services/serial_session.dart';
 import 'package:commands/widgets/quick_connect_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -272,6 +273,8 @@ void main() {
     tester.view.physicalSize = const Size(260, 240);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    QuickConnectBar.listPorts = () => const [];
+    addTearDown(() => QuickConnectBar.listPorts = listSerialPorts);
 
     await tester.pumpWidget(_app(const Scaffold(body: Align(
       alignment: Alignment.bottomCenter,
@@ -279,7 +282,9 @@ void main() {
     )), dark: true));
     await tester.pumpAndSettle();
 
-    expect(find.text('Serial'), findsOneWidget);
+    // Serial shows only its icon, leaving room for the speed.
+    expect(find.text('Serial'), findsNothing);
+    expect(find.text('9600'), findsOneWidget);
     // "COM" on Windows, "/dev/" on a Mac.
     final prefix = Platform.isWindows ? 'COM' : '/dev/';
     expect(find.text(prefix), findsOneWidget, reason: 'shown before anything is typed');
@@ -291,17 +296,18 @@ void main() {
     }
 
     // All three are offered, the current one ticked.
-    await tester.tap(find.text('Serial'));
+    await tester.tap(find.byTooltip('Quick connect protocol'));
     await tester.pumpAndSettle();
     expect(find.text('Quick connect with'), findsOneWidget);
     expect(find.text('SSH'), findsOneWidget);
     expect(find.text('RDP'), findsOneWidget);
-    expect(find.text('Serial'), findsNWidgets(2));
+    expect(find.text('Serial'), findsOneWidget);
     expect(find.byIcon(Icons.check), findsOneWidget);
     await tester.tap(find.text('SSH'));
     await tester.pumpAndSettle();
     expect(find.text('SSH'), findsOneWidget);
     expect(find.text(prefix), findsNothing);
+    expect(find.text('9600'), findsNothing, reason: 'speed is for serial only');
     expect(find.text('Host or IP'), findsOneWidget);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '', reason: 'a port is not a host');
     await tester.enterText(find.byType(TextField), '192.0.2.1');

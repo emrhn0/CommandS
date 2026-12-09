@@ -163,7 +163,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Seri'), findsOneWidget);
+    expect(find.byTooltip('Hız'), findsOneWidget);
     expect(find.text('0 bağlantı'), findsOneWidget);
   });
 }

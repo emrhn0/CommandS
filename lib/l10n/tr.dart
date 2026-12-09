@@ -441,6 +441,7 @@ const turkish = <String, String>{
   'Do not run': 'Çalıştırma',
   'Run': 'Çalıştır',
   'Allowed connections': 'İzin verilen bağlantılar',
+  'Speed': 'Hız',
   'Serial port': 'Seri port',
   'Baud': 'Baud',
   'Enter a serial port such as COM3 and a speed such as 9600.': 'COM3 gibi bir seri port ve 9600 gibi bir hız girin.',

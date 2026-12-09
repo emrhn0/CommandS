@@ -443,6 +443,7 @@ const german = <String, String>{
   'Do not run': 'Nicht ausführen',
   'Run': 'Ausführen',
   'Allowed connections': 'Erlaubte Verbindungen',
+  'Speed': 'Geschwindigkeit',
   'Serial port': 'Serieller Anschluss',
   'Baud': 'Baud',
   'Enter a serial port such as COM3 and a speed such as 9600.': 'Geben Sie einen seriellen Anschluss wie COM3 und eine Geschwindigkeit wie 9600 ein.',

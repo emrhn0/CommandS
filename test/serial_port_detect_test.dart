@@ -56,6 +56,29 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the speed picked beside the port is used unless one is typed', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    QuickConnectBar.listPorts = () => const [];
+    final app = _SerialApp();
+    await tester.pumpWidget(ChangeNotifierProvider<AppState>.value(
+      value: app,
+      child: const MaterialApp(home: Scaffold(body: QuickConnectBar())),
+    ));
+    await tester.tap(find.byTooltip('Speed'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('115200').last);
+    await tester.pumpAndSettle();
+    final input = find.byType(TextField);
+    await tester.enterText(input, '3');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.enterText(input, '4:9600');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(app.opened, [('COM3', 115200), ('COM4', 9600)]);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('the ports this computer has are listed in COM order', () {
     final ports = listSerialPorts();
     final numbers = [for (final p in ports) int.parse(p.substring(3))];

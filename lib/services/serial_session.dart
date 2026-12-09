@@ -112,7 +112,17 @@ class SerialSessionController with TerminalRecording {
 
   /// `COM3`, or `/dev/tty.usbserial-120` on macOS.
   final String port;
-  final int baud;
+  int baud;
+
+  /// The speeds offered in menus; any other can be typed (3:250000).
+  static const commonBauds = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
+
+  /// Reopens the port at [value] baud: a console that prints garbage is
+  /// usually at another speed.
+  void changeBaud(int value) {
+    baud = value;
+    reconnect();
+  }
   @override
   bool recordByDefault;
 

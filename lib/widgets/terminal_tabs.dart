@@ -769,6 +769,11 @@ Future<void> _showTabMenu(BuildContext context, AppState app, OpenTab tab, Offse
       if (tab.controller is PtySessionController)
         const MenuAction('duplicate', 'Duplicate', Icons.copy_all_outlined),
       if (canSendCtrlAltDel(tab)) const MenuAction('ctrlaltdel', 'Send Ctrl+Alt+Del', Icons.keyboard),
+      if (tab.controller case final SerialSessionController serial)
+        MenuAction('speed', 'Speed', Icons.speed, children: [
+          for (final baud in SerialSessionController.commonBauds)
+            MenuAction('baud:$baud', baud.toString(), Icons.speed, checked: baud == serial.baud),
+        ]),
       if (tab.controller case final PtySessionController ssh when ssh.isSsh)
         ssh.sftpOpen.value
             ? const MenuAction('sftp', 'Close SFTP files', Icons.folder_off_rounded)
@@ -789,6 +794,8 @@ Future<void> _showTabMenu(BuildContext context, AppState app, OpenTab tab, Offse
   switch (key) {
     case 'reconnect':
       reconnectTab(tab);
+    case final speed when speed.startsWith('baud:'):
+      (tab.controller as SerialSessionController).changeBaud(int.parse(speed.substring(5)));
     case 'duplicate':
       if (app.tabs.contains(tab)) {
         final ssh = tab.controller as PtySessionController;
