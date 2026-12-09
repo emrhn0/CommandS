@@ -399,27 +399,49 @@ class UpdateService {
   }
 
   static Future<String?> _handOverWindows(File installer) async {
-    // Started directly, never through `cmd /c`. The first version of this
-    // chained the installer and a relaunch in one cmd line, and cmd.exe strips
-    // the first and last quote of any /c argument that starts with one -- so
-    // with a quoted installer path the line was mangled, cmd failed with "The
-    // filename, directory name, or volume label syntax is incorrect", and the
-    // app quit with no installer running. Arguments passed to the installer
-    // directly are quoted the way every ordinary Win32 program parses them.
+    // The installer is started only once this app has exited, by a script
+    // that waits for it. Started at once, its CLOSEAPPLICATIONS step met an
+    // app still shutting down its sessions and stopped on "Setup was unable
+    // to automatically close all applications".
+    //
+    // Never through `cmd /c`: cmd.exe strips the first and last quote of any
+    // /c argument that starts with one, which mangled a quoted installer path
+    // and left the app quitting with no installer running. powershell -File
+    // takes each following argument as one value (see the portable update).
     //
     // /VERYSILENT shows no window at all (the app's own UpdateScreen is the
-    // progress), but a real setup error still gets its message box; CLOSEAPPLICATIONS lets
-    // the installer replace this app's files once it exits; NORESTART keeps it
-    // from ever rebooting the machine; RELAUNCH is this app's own switch (see
+    // progress), but a real setup error still gets its message box;
+    // CLOSEAPPLICATIONS still closes anything else holding the files (the
+    // SFTP window is this same process); NORESTART keeps it from ever
+    // rebooting the machine; RELAUNCH is this app's own switch (see
     // windows/installer.iss), since the installer's usual "launch when done"
     // step is skipped in silent mode and this process will be gone by then.
+    final script = File('${installer.parent.path}${Platform.pathSeparator}install.ps1');
+    await script.writeAsString(windowsInstallerScript);
+    // Not detached: powershell.exe started detached exits without running
+    // its script (see the portable update).
     await Process.start(
-      installer.path,
-      const ['/VERYSILENT', '/CLOSEAPPLICATIONS', '/NORESTART', '/RELAUNCH'],
-      mode: ProcessStartMode.detached,
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-ExecutionPolicy', 'Bypass',
+        '-WindowStyle', 'Hidden',
+        '-File', script.path,
+        '-ProcessId', '$pid',
+        '-Installer', installer.path,
+      ],
     );
     return null;
   }
+
+  /// Waits for the app to exit, then runs the installer hidden.
+  @visibleForTesting
+  static const windowsInstallerScript = r"""
+param([int]$ProcessId, [string]$Installer)
+try { Wait-Process -Id $ProcessId -Timeout 60 -ErrorAction SilentlyContinue } catch {}
+Start-Sleep -Milliseconds 500
+Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT','/CLOSEAPPLICATIONS','/NORESTART','/RELAUNCH'
+""";
 
   static Future<String?> _handOverWindowsPortable(File zip, Directory work, ReleaseChannel channel) async {
     final target = File(Platform.resolvedExecutable).parent.path;
