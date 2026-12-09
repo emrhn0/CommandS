@@ -38,8 +38,10 @@ void main() {
     final own = app.tabs.single.id;
     final mark = find.byKey(const ValueKey('session-agent-mark'));
     final outline = find.byKey(const ValueKey('tab-agent-outline'));
+    final robot = find.byKey(const ValueKey('tab-agent-mark'));
     expect(mark, findsNothing);
     expect(outline, findsNothing);
+    expect(robot, findsNothing);
 
     final session = await tester.runAsync(() => gateway.openConnection('DEVICE-01'));
     await tester.pump(const Duration(milliseconds: 50));
@@ -54,6 +56,9 @@ void main() {
     );
     expect(find.descendant(of: agentTab, matching: find.text('AI')), findsNothing);
     expect(find.descendant(of: agentTab, matching: outline), findsOneWidget);
+    // The tab itself says an agent works in it, not only the status bar.
+    expect(find.descendant(of: agentTab, matching: robot), findsOneWidget);
+    expect(find.descendant(of: find.byKey(ValueKey('tab-$own')), matching: robot), findsNothing);
     final stripe = find.descendant(of: agentTab, matching: find.byKey(const ValueKey('tab-underline')));
     expect(tester.widget<Container>(stripe).color, folderColor);
     final accent = Theme.of(tester.element(mark)).colorScheme.primary;
@@ -74,6 +79,7 @@ void main() {
     await tester.pump();
     expect(mark, findsNothing);
     expect(outline, findsNothing);
+    expect(robot, findsNothing);
 
     await tester.pumpWidget(const SizedBox());
     gateway.close();

@@ -887,6 +887,19 @@ class _AgentSessionBuilder extends StatelessWidget {
   }
 }
 
+/// The robot on a tab or split pane an agent works in, on every platform.
+class _AgentTabIcon extends StatelessWidget {
+  const _AgentTabIcon();
+
+  @override
+  Widget build(BuildContext context) => Icon(
+        Icons.smart_toy_outlined,
+        key: const ValueKey('tab-agent-mark'),
+        size: 13,
+        color: Theme.of(context).colorScheme.primary,
+      );
+}
+
 class _AgentMark extends StatelessWidget {
   const _AgentMark();
 
@@ -1034,6 +1047,10 @@ class _TabChipState extends State<_TabChip> {
               ),
             ),
           ),
+          if (agent) ...[
+            const _AgentTabIcon(),
+            const SizedBox(width: 4),
+          ],
           InkWell(
             onTap: widget.onClose,
             child: const Padding(padding: EdgeInsets.all(2), child: Icon(Icons.close, size: 14)),
