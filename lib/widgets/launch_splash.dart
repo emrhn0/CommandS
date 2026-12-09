@@ -107,7 +107,8 @@ class SplashView extends StatelessWidget {
               colors: [Color.alphaBlend(accent.withValues(alpha: 0.10), palette.bg), palette.bg],
             ),
           ),
-          child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [

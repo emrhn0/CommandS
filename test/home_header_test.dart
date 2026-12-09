@@ -1,7 +1,11 @@
+import 'dart:io';
+
 import 'package:commands/app_version.dart';
 import 'package:commands/providers/app_state.dart';
 import 'package:commands/screens/home_screen.dart';
 import 'package:commands/screens/settings_screen.dart';
+import 'package:commands/services/pane_layout.dart';
+import 'package:commands/services/pty_session.dart';
 import 'package:commands/services/update_service.dart';
 import 'package:commands/theme/app_mark.dart';
 import 'package:commands/theme/app_theme.dart';
@@ -11,8 +15,128 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:xterm/xterm.dart' show TerminalView;
 
 void main() {
+  testWidgets('the main window can shrink and restore its layout without closing a session', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final windowCalls = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('window_manager'),
+      (call) async {
+        windowCalls.add(call.method);
+        return call.method == 'isMaximized' ? false : null;
+      },
+    );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 600);
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    await app.ready;
+    final controller = PtySessionController(host: '192.0.2.10', port: 22, startImmediately: false);
+    addTearDown(controller.dispose);
+    app.tabs.add(OpenTab(id: 'device', controller: controller));
+    app.setActiveTab(0);
+    app.setSidebarWidth(500);
+
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: MaterialApp(theme: AppTheme.light(), home: const HomeScreen()),
+    ));
+    await tester.pumpAndSettle();
+    final sidebar = find.byKey(const Key('sidebar-new-connection'));
+    final terminal = find.byType(TerminalView);
+    final expand = find.byKey(const Key('sidebar-toggle'));
+    expect(sidebar, findsOneWidget);
+
+    tester.view.physicalSize = const Size(600, 300);
+    await tester.pumpAndSettle();
+    expect(sidebar, findsOneWidget);
+    expect(tester.getSize(terminal).width, greaterThan(320));
+    expect(app.sidebarWidth, 500);
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(300, 200);
+    await tester.pumpAndSettle();
+    expect(sidebar, findsNothing);
+    expect(expand, findsNothing);
+    expect(terminal, findsOneWidget);
+    expect(tester.getSize(terminal).width, greaterThan(240));
+    expect(tester.takeException(), isNull);
+
+    app.showHome();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('welcome-wordmark')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    app.setActiveTab(0);
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = const Size(160, 72);
+    await tester.pumpAndSettle();
+    expect(terminal, findsNothing);
+    if (!Platform.isMacOS) {
+      await tester.tap(find.byTooltip('Maximize'));
+      await tester.pump();
+      expect(windowCalls, contains('maximize'));
+    }
+    expect(app.tabs.single.controller, same(controller));
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(900, 600);
+    await tester.pumpAndSettle();
+    expect(sidebar, findsOneWidget);
+    expect(terminal, findsOneWidget);
+    expect(app.sidebarVisible, isTrue);
+    expect(app.sidebarWidth, 500);
+    expect((await SharedPreferences.getInstance()).containsKey('commands.sidebarVisible'), isFalse);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    app.dispose();
+  });
+
+  testWidgets('a compact window makes room for the active pane of a split', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('window_manager'),
+      (call) async => call.method == 'isMaximized' ? false : null,
+    );
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(300, 200);
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    await app.ready;
+    for (final (id, host) in [('a', '192.0.2.10'), ('b', '192.0.2.11')]) {
+      final controller = PtySessionController(host: host, port: 22, startImmediately: false);
+      addTearDown(controller.dispose);
+      app.tabs.add(OpenTab(id: id, controller: controller));
+    }
+    app.setActiveTab(0);
+    final split = PaneSplit(
+      axis: Axis.horizontal,
+      ratio: 0.15,
+      first: const PaneLeaf('a'),
+      second: const PaneLeaf('b'),
+    );
+    app.paneLayout = split;
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: MaterialApp(theme: AppTheme.light(), home: const HomeScreen()),
+    ));
+    await tester.pumpAndSettle();
+    final terminals = find.byType(TerminalView);
+    expect(terminals, findsOneWidget);
+    expect(app.paneLayout, same(split));
+    expect(tester.takeException(), isNull);
+
+    tester.view.physicalSize = const Size(1280, 760);
+    await tester.pumpAndSettle();
+    expect(terminals, findsNWidgets(2));
+    expect(app.paneLayout, same(split));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    app.dispose();
+  });
+
   testWidgets('New Connection leads the panel; hiding it and Settings sit at its foot', (tester) async {
     SharedPreferences.setMockInitialValues({});
     UpdateService.available.value = null;

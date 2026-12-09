@@ -122,22 +122,36 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
     return Container(
       height: kTitleBarHeight,
       color: AppPalette.of(context).bg,
-      child: Stack(
-        children: [
-          _buttons(isMac),
-          Positioned.fill(child: middle),
-        ],
+      child: LayoutBuilder(
+        builder: (context, bounds) {
+          // Leave part of even a very narrow title bar available for dragging.
+          final buttonWidth = (bounds.maxWidth / 4).clamp(0.0, 44.0);
+          const middleInset = 150.0;
+          final showBranding = bounds.maxWidth >= 460;
+          return Stack(
+            children: [
+              _buttons(isMac, buttonWidth, showBranding: showBranding),
+              if (bounds.maxWidth >= 400)
+                Positioned.fill(
+                  left: middleInset,
+                  right: middleInset,
+                  child: middle,
+                ),
+            ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buttons(bool isMac) {
+  Widget _buttons(bool isMac, double buttonWidth, {required bool showBranding}) {
     return Row(
         children: [
-          if (isMac && (widget.leading != null || widget.center != null)) const SizedBox(width: 78),
+          if (isMac && (widget.leading != null || widget.center != null) && showBranding)
+            const SizedBox(width: 78),
           if (widget.leading != null) widget.leading!,
           // With something else in the middle, the name starts the bar.
-          if (widget.center != null && widget.showLeadingBranding)
+          if (widget.center != null && widget.showLeadingBranding && showBranding)
             IgnorePointer(
               child: Padding(
                 padding: EdgeInsets.only(left: widget.leading != null ? 4 : 10),
@@ -150,11 +164,13 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
           ...widget.actions,
           if (!isMac) ...[
             _CaptionButton(
+              width: buttonWidth,
               icon: Icons.remove,
               tooltip: tr('Minimize'),
               onTap: () => windowManager.minimize(),
             ),
             _CaptionButton(
+              width: buttonWidth,
               icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
               iconSize: _isMaximized ? 12 : 13,
               tooltip: _isMaximized ? tr('Restore') : tr('Maximize'),
@@ -167,6 +183,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
               },
             ),
             _CaptionButton(
+              width: buttonWidth,
               icon: Icons.close,
               tooltip: tr('Close'),
               hoverColor: const Color(0xFFE81123),
@@ -181,6 +198,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
 
 class _CaptionButton extends StatefulWidget {
   const _CaptionButton({
+    required this.width,
     required this.icon,
     required this.tooltip,
     required this.onTap,
@@ -190,6 +208,7 @@ class _CaptionButton extends StatefulWidget {
   });
 
   final IconData icon;
+  final double width;
   final String tooltip;
   final VoidCallback onTap;
   final double iconSize;
@@ -215,7 +234,7 @@ class _CaptionButtonState extends State<_CaptionButton> {
           message: widget.tooltip,
           waitDuration: const Duration(milliseconds: 600),
           child: Container(
-            width: 44,
+            width: widget.width,
             height: kTitleBarHeight,
             color: _hover ? (widget.hoverColor ?? AppColors.darkPanelAlt) : Colors.transparent,
             alignment: Alignment.center,
