@@ -407,14 +407,15 @@ class UpdateService {
     // app quit with no installer running. Arguments passed to the installer
     // directly are quoted the way every ordinary Win32 program parses them.
     //
-    // /SILENT shows a progress window but asks nothing; CLOSEAPPLICATIONS lets
+    // /VERYSILENT shows no window at all (the app's own UpdateScreen is the
+    // progress), but a real setup error still gets its message box; CLOSEAPPLICATIONS lets
     // the installer replace this app's files once it exits; NORESTART keeps it
     // from ever rebooting the machine; RELAUNCH is this app's own switch (see
     // windows/installer.iss), since the installer's usual "launch when done"
     // step is skipped in silent mode and this process will be gone by then.
     await Process.start(
       installer.path,
-      const ['/SILENT', '/CLOSEAPPLICATIONS', '/NORESTART', '/RELAUNCH'],
+      const ['/VERYSILENT', '/CLOSEAPPLICATIONS', '/NORESTART', '/RELAUNCH'],
       mode: ProcessStartMode.detached,
     );
     return null;

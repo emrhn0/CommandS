@@ -2184,12 +2184,7 @@ class _UpdatesPanelState extends State<_UpdatesPanel> {
       _progress = 0;
       _error = null;
     });
-    final error = await installUpdate(
-      info,
-      onProgress: (p) {
-        if (mounted) setState(() => _progress = p);
-      },
-    );
+    final error = await showUpdateProgress(context, info);
     // Handed over: the app is closing.
     if (error == null || !mounted) return;
     setState(() {

@@ -560,6 +560,13 @@ const turkish = <String, String>{
   'Downloading {version}… {percent}%': '{version} indiriliyor… %{percent}',
   'Downloading…': 'İndiriliyor…',
   'Downloading… {percent}%': 'İndiriliyor… %{percent}',
+  'Verifying…': 'Doğrulanıyor…',
+  'Checking that the download is the published build': 'İndirilenin yayınlanan sürüm olduğu kontrol ediliyor',
+  'Installing…': 'Kuruluyor…',
+  'CommandS reopens by itself in a few seconds': 'CommandS birkaç saniye içinde kendiliğinden açılacak',
+  'Verify': 'Doğrula',
+  'Install': 'Kur',
+  'Reopen': 'Aç',
   'CommandS will close and reopen on the new version by itself.':
       'CommandS kapanıp yeni sürümle kendiliğinden yeniden açılacak.',
   'A newer version came out: {version} replaces {previous}.': 'Daha yeni bir sürüm çıktı: {previous} yerine {version} geldi.',

@@ -6,7 +6,10 @@ import 'package:window_manager/window_manager.dart';
 
 import '../app_version.dart';
 import '../services/update_service.dart';
+import '../theme/app_mark.dart';
+import '../theme/app_theme.dart';
 import 'app_dialog.dart';
+import 'launch_splash.dart';
 import '../l10n/strings.dart';
 
 /// Checks for a new release in the background on every launch and, if there
@@ -145,12 +148,25 @@ class _UpdateGateState extends State<UpdateGate> {
 /// app's files; the update relaunches it. Only returns if something went
 /// wrong, with the reason. Shared by the launch prompt and the Settings page,
 /// which offer the same update in two places.
-Future<String?> installUpdate(UpdateInfo info, {void Function(double? progress)? onProgress}) async {
+Future<String?> installUpdate(
+  UpdateInfo info, {
+  void Function(double? progress)? onProgress,
+  void Function()? onHandedOver,
+}) async {
   final error = await handOverUpdate(info, onProgress: onProgress);
   if (error != null) return error;
+  if (onHandedOver != null) {
+    onHandedOver();
+    // Long enough for the "Installing" step to be seen before the window goes.
+    await Future<void>.delayed(installingShownFor);
+  }
   await quitForUpdate();
   return null;
 }
+
+/// How long [UpdateScreen] shows its last step before the app quits.
+@visibleForTesting
+Duration installingShownFor = const Duration(milliseconds: 900);
 
 /// [UpdateService.downloadAndInstall]; tests put a fake here.
 @visibleForTesting
@@ -204,7 +220,6 @@ class _UpdateDialog extends StatefulWidget {
 
 class _UpdateDialogState extends State<_UpdateDialog> {
   bool _busy = false;
-  double? _progress;
   String? _error;
 
   Future<void> _install() async {
@@ -212,14 +227,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
     setState(() {
       _busy = true;
       _error = null;
-      _progress = 0;
     });
-    final error = await installUpdate(
-      widget.info,
-      onProgress: (p) {
-        if (mounted) setState(() => _progress = p);
-      },
-    );
+    final error = await showUpdateProgress(context, widget.info);
     // Handed over: the app is closing, so the prompt stays as it is.
     if (error == null) return;
     widget.installing?.value = false;
@@ -296,17 +305,6 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               style: TextStyle(color: dim, fontSize: 12, height: 1.4),
             ),
           ],
-          if (_busy) ...[
-            const SizedBox(height: 18),
-            LinearProgressIndicator(value: _progress),
-            const SizedBox(height: 8),
-            Text(
-              _progress == null
-                  ? tr('Downloading…')
-                  : tr('Downloading… {percent}%', {'percent': (_progress! * 100).toStringAsFixed(0)}),
-              style: TextStyle(color: dim, fontSize: 11),
-            ),
-          ],
           if (_error != null) ...[
             const SizedBox(height: 14),
             Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
@@ -334,6 +332,176 @@ class _UpdateDialogState extends State<_UpdateDialog> {
               else
                 ElevatedButton(onPressed: _openPage, child: Text(tr('Open download page'))),
             ],
+    );
+  }
+}
+
+/// Covers the window with [UpdateScreen] while [info] downloads and installs.
+/// Returns why it failed, once the screen has closed again; on success the
+/// app quits under it. Shared by the update prompt and Settings.
+Future<String?> showUpdateProgress(BuildContext context, UpdateInfo info) => showGeneralDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      transitionDuration: const Duration(milliseconds: 250),
+      pageBuilder: (_, _, _) => UpdateScreen(info: info),
+    );
+
+enum UpdateStage { download, verify, install }
+
+/// The app's own update screen, in the launch splash's look: the mark, the
+/// version it moves to, a bar and the steps. It replaces the installer's own
+/// window, which runs hidden (`/VERYSILENT`).
+class UpdateScreen extends StatefulWidget {
+  const UpdateScreen({super.key, required this.info});
+  final UpdateInfo info;
+
+  @override
+  State<UpdateScreen> createState() => _UpdateScreenState();
+}
+
+class _UpdateScreenState extends State<UpdateScreen> {
+  UpdateStage _stage = UpdateStage.download;
+  double? _progress = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _run();
+  }
+
+  Future<void> _run() async {
+    final error = await installUpdate(
+      widget.info,
+      onProgress: (p) {
+        if (!mounted) return;
+        setState(() {
+          _progress = p;
+          // The whole file is in: what is left before the hand-over is the check.
+          if (p != null && p >= 1) _stage = UpdateStage.verify;
+        });
+      },
+      onHandedOver: () {
+        if (mounted) setState(() => _stage = UpdateStage.install);
+      },
+    );
+    if (error != null && mounted) Navigator.of(context).pop(error);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final accent = Theme.of(context).colorScheme.primary;
+    final p = _progress;
+    final (title, detail) = switch (_stage) {
+      UpdateStage.download => (
+          p == null ? tr('Downloading…') : tr('Downloading… {percent}%', {'percent': (p * 100).toStringAsFixed(0)}),
+          widget.info.sizeLabel.isEmpty ? '' : tr('Download is {size}.', {'size': widget.info.sizeLabel}),
+        ),
+      UpdateStage.verify => (tr('Verifying…'), tr('Checking that the download is the published build')),
+      UpdateStage.install => (tr('Installing…'), tr('CommandS reopens by itself in a few seconds')),
+    };
+    Widget pill(String text, {required bool next}) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: next ? Color.alphaBlend(accent.withValues(alpha: 0.10), palette.bg) : null,
+            border: Border.all(color: next ? accent.withValues(alpha: 0.6) : palette.border),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            LaunchSplash.versionLabel(text),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: next ? accent : palette.textDim),
+          ),
+        );
+    final steps = [tr('Download'), tr('Verify'), tr('Install'), tr('Reopen')];
+    return Material(
+      type: MaterialType.transparency,
+      child: DecoratedBox(
+        key: const Key('update-screen'),
+        decoration: BoxDecoration(
+          color: palette.bg,
+          gradient: RadialGradient(
+            center: const Alignment(0, -0.15),
+            radius: 0.8,
+            colors: [Color.alphaBlend(accent.withValues(alpha: 0.10), palette.bg), palette.bg],
+          ),
+        ),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const AppMark(size: 96),
+                const SizedBox(height: 18),
+                Text.rich(
+                  TextSpan(children: [
+                    const TextSpan(text: 'Command'),
+                    TextSpan(text: 'S', style: TextStyle(color: accent)),
+                  ]),
+                  style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700, letterSpacing: -0.8, color: palette.text),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    pill(appVersion, next: false),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Icon(Icons.arrow_forward, size: 14, color: palette.textDim),
+                    ),
+                    pill(widget.info.version, next: true),
+                  ],
+                ),
+                const SizedBox(height: 28),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(2),
+                  child: SizedBox(
+                    width: 280,
+                    height: 4,
+                    child: LinearProgressIndicator(
+                      key: const Key('update-screen-bar'),
+                      // Nothing to measure once the download is in: it runs.
+                      value: _stage == UpdateStage.download ? p : null,
+                      backgroundColor: palette.border,
+                      valueColor: AlwaysStoppedAnimation(accent),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(title, key: const Key('update-screen-stage'), style: TextStyle(fontSize: 14, color: palette.text)),
+                const SizedBox(height: 4),
+                Text(detail, style: TextStyle(fontSize: 12, color: palette.textDim)),
+                const SizedBox(height: 22),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < steps.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 18),
+                      Icon(
+                        i < _stage.index
+                            ? Icons.check_circle
+                            : i == _stage.index
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_unchecked,
+                        size: 13,
+                        color: i < _stage.index ? updateGreen : (i == _stage.index ? accent : palette.textDim),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        steps[i],
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: i < _stage.index ? updateGreen : (i == _stage.index ? accent : palette.textDim),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

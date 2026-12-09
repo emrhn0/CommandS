@@ -564,6 +564,13 @@ const german = <String, String>{
   'Downloading {version}… {percent}%': '{version} wird heruntergeladen… {percent} %',
   'Downloading…': 'Wird heruntergeladen…',
   'Downloading… {percent}%': 'Wird heruntergeladen… {percent} %',
+  'Verifying…': 'Wird geprüft…',
+  'Checking that the download is the published build': 'Es wird geprüft, ob der Download die veröffentlichte Version ist',
+  'Installing…': 'Wird installiert…',
+  'CommandS reopens by itself in a few seconds': 'CommandS öffnet sich in wenigen Sekunden von selbst',
+  'Verify': 'Prüfen',
+  'Install': 'Installieren',
+  'Reopen': 'Öffnen',
   'CommandS will close and reopen on the new version by itself.':
       'CommandS schließt sich und startet von selbst mit der neuen Version.',
   'A newer version came out: {version} replaces {previous}.': 'Eine neuere Version ist erschienen: {version} ersetzt {previous}.',
