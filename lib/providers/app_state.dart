@@ -425,6 +425,7 @@ class AppState extends ChangeNotifier {
   static const _kSidebarWidth = 'commands.sidebarWidth';
   static const _kSidebarVisible = 'commands.sidebarVisible';
   static const _kCustomLayouts = 'commands.customLayouts';
+  static const _kRecordSerialSessions = 'commands.recordSerialSessions';
 
   /// Layouts drawn in Split view > Custom, offered next to the presets.
   List<CustomLayout> customLayouts = [];
@@ -554,6 +555,7 @@ class AppState extends ChangeNotifier {
     }
     final prefs = await SharedPreferences.getInstance();
     folderOrder = prefs.getStringList(_kFolderOrder) ?? [];
+    _recordSerialSessions = prefs.getBool(_kRecordSerialSessions) ?? false;
     try {
       final saved = jsonDecode(prefs.getString(_kCommandHotkeys) ?? '{}') as Map<String, dynamic>;
       for (final command in AppCommand.all) {
@@ -2026,10 +2028,26 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _recordSerialSessions = false;
+  bool get recordSerialSessions => _recordSerialSessions;
+
+  Future<void> setRecordSerialSessions(bool enabled) async {
+    if (_recordSerialSessions == enabled) return;
+    _recordSerialSessions = enabled;
+    for (final tab in tabs) {
+      if (tab.controller case final SerialSessionController serial) {
+        serial.recordByDefault = enabled;
+      }
+    }
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kRecordSerialSessions, enabled);
+  }
+
   /// Opens a serial console (quick connect, Serial): [port] is COM3 on
   /// Windows, a /dev path on macOS.
   void openSerial({required String port, int baud = SerialSessionController.defaultBaud}) {
-    final controller = SerialSessionController(port: port, baud: baud);
+    final controller = SerialSessionController(port: port, baud: baud, recordByDefault: recordSerialSessions);
     final tab = OpenTab(
       id: 'serial-${DateTime.now().microsecondsSinceEpoch}-${_tabSerial++}',
       controller: controller,
