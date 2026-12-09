@@ -2190,7 +2190,8 @@ class _UpdatesPanelState extends State<_UpdatesPanel> {
         if (mounted) setState(() => _progress = p);
       },
     );
-    if (!mounted) return;
+    // Handed over: the app is closing.
+    if (error == null || !mounted) return;
     setState(() {
       _phase = _Phase.failed;
       _installFailed = true;

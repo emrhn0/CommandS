@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../app_version.dart';
 import '../services/update_service.dart';
@@ -145,10 +146,30 @@ class _UpdateGateState extends State<UpdateGate> {
 /// wrong, with the reason. Shared by the launch prompt and the Settings page,
 /// which offer the same update in two places.
 Future<String?> installUpdate(UpdateInfo info, {void Function(double? progress)? onProgress}) async {
-  final error = await UpdateService.downloadAndInstall(info, onProgress: onProgress);
+  final error = await handOverUpdate(info, onProgress: onProgress);
   if (error != null) return error;
-  exit(0);
+  await quitForUpdate();
+  return null;
 }
+
+/// [UpdateService.downloadAndInstall]; tests put a fake here.
+@visibleForTesting
+Future<String?> Function(UpdateInfo info, {void Function(double? progress)? onProgress}) handOverUpdate =
+    UpdateService.downloadAndInstall;
+
+/// Quits so the update can replace the app. On Windows the window is closed
+/// as the close button does, which takes embedded RDP sessions down first:
+/// exit(0) with a session still connected could leave the app hanging over
+/// the installer. exit(0) stays as the fallback.
+@visibleForTesting
+Future<void> Function() quitForUpdate = () async {
+  if (Platform.isWindows) {
+    Timer(const Duration(seconds: 5), () => exit(0));
+    await windowManager.destroy();
+    return;
+  }
+  exit(0);
+};
 
 /// Shows the "a new version is available" prompt for [info]. [replaces] is
 /// the version an earlier prompt offered, when this one took its place.
@@ -199,6 +220,8 @@ class _UpdateDialogState extends State<_UpdateDialog> {
         if (mounted) setState(() => _progress = p);
       },
     );
+    // Handed over: the app is closing, so the prompt stays as it is.
+    if (error == null) return;
     widget.installing?.value = false;
     if (!mounted) return;
     setState(() {
