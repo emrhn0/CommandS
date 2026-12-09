@@ -1787,7 +1787,16 @@ class AppState extends ChangeNotifier {
   OpenTab _openTab(SavedConnection saved) {
     final conn = resolved(saved);
     final ssh = conn.protocol == ConnectionProtocol.ssh;
-    final SessionController controller = conn.protocol == ConnectionProtocol.rdp
+    final SessionController controller = conn.protocol == ConnectionProtocol.serial
+        ? (SerialSessionController(
+            port: conn.host,
+            baud: conn.port,
+            title: conn.name,
+            recordByDefault: conn.recordSessionByDefault || recordSerialSessions,
+          )
+          ..logName = conn.name
+          ..logFolders = folderNamesOf(conn.folderId))
+        : conn.protocol == ConnectionProtocol.rdp
         // The embedding controller talks to a win32-only method channel
         // (windows/runner/rdp_plugin.cpp); anywhere else that channel does not
         // exist, which is what opening an RDP connection on macOS used to

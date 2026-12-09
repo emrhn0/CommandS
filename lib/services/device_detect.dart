@@ -69,7 +69,18 @@ final List<(DeviceKind, RegExp)> _rules = [
   ),
   (DeviceKind.vmware, RegExp(r'VMware ESXi|VMware offers supported|VMware vCenter|vCenter Server Appliance')),
   (DeviceKind.paloalto, RegExp(r'Number of failed attempts since last successful login|PAN-OS')),
-  (DeviceKind.fortinet, RegExp(r'Forti(Gate|OS|Switch|Analyzer|Manager|WiFi)')),
+  (
+    DeviceKind.fortinet,
+    RegExp(
+      r'Forti(Gate|OS|Switch|Analyzer|Manager|WiFi)'
+      // A FortiGate usually prints no banner and its SSH identification line
+      // is random: its default hostname (FGT60F..., FGVM...) at the prompt,
+      // or FortiOS's own errors, give it away.
+      r'|^(?:FGT|FGVM|FWF)\w*(?: \([\w-]+\))? [#$] ?$'
+      r'|Command fail\. Return code -?\d+|command parse error before|^Unknown action 0',
+      multiLine: true,
+    ),
+  ),
   (DeviceKind.huawei, RegExp(r'The max number of VTY users|Huawei Versatile Routing Platform|Huawei Technologies')),
   (DeviceKind.aruba, RegExp(r'ArubaOS|Aruba Networks|HPE Aruba|Aruba Instant|ProCurve')),
   (
@@ -114,6 +125,13 @@ final List<(DeviceKind, RegExp)> _weakRules = [
       r'|^\s*spanning-tree (portfast|bpduguard enable)\b',
       multiLine: true,
     ),
+  ),
+  (
+    DeviceKind.fortinet,
+    // FortiOS's prompt: the hostname, an optional (vdom) or (config) part,
+    // then a space before # ($ for a read-only admin). Cisco, HPE and Aruba
+    // CX put no space before #; an Aruba controller starts with "(".
+    RegExp(r'^[A-Za-z][\w.-]*(?: \([\w.-]+\))? [#$] ?$', multiLine: true),
   ),
   (
     DeviceKind.linux,

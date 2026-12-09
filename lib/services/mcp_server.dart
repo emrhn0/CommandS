@@ -23,6 +23,10 @@ class McpApproval {
   final String command;
 }
 
+/// Which commands an agent may send, picked in Settings > MCP integration.
+/// [ask] is the default: read-only commands run, the rest ask the user.
+enum McpCommandMode { none, readOnly, ask, all }
+
 /// Only saved SSH connections the user allowed one by one are exposed, each
 /// with a stable id (`a1`...), its name, host address, port and device
 /// type and username, so the agent can tell which device is which and log in
@@ -65,7 +69,17 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
   final Map<String, int> _allowed = {};
   static const _allowedKey = 'commands.mcp.allowed';
   static const _lastAliasKey = 'commands.mcp.lastAlias';
+  static const _commandModeKey = 'commands.mcp.commandMode';
   int _lastAlias = 0;
+
+  McpCommandMode commandMode = McpCommandMode.ask;
+
+  Future<void> setCommandMode(McpCommandMode mode) async {
+    commandMode = mode;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_commandModeKey, mode.name);
+  }
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -82,6 +96,8 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
     // Older settings only have the map. Once an ID has been issued, keep
     // the counter even if that connection's permission is later removed.
     _lastAlias = _allowed.values.fold(prefs.getInt(_lastAliasKey) ?? 0, max);
+    final mode = prefs.getString(_commandModeKey);
+    commandMode = McpCommandMode.values.firstWhere((m) => m.name == mode, orElse: () => McpCommandMode.ask);
     notifyListeners();
   }
 
@@ -273,8 +289,17 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
       throw StateError('Session is closed.');
     }
     final connection = app.connections.firstWhere((c) => c.id == session.connectionId);
+    final mode = commandMode;
+    if (mode == McpCommandMode.none) {
+      throw StateError('The user does not allow agents to send commands.');
+    }
+    final readOnly = runsWithoutAsking(command, connection.device);
+    if (mode == McpCommandMode.readOnly && !readOnly) {
+      throw StateError('The user allows only read-only commands (show, display) on network devices.');
+    }
     final ask = approve;
-    final yes = runsWithoutAsking(command, connection.device) ||
+    final yes = mode == McpCommandMode.all ||
+        readOnly ||
         ask != null &&
         await ask(McpApproval(
           connectionName: connection.name,

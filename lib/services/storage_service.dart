@@ -591,6 +591,7 @@ class StorageService {
         final protocol = field(fields, iProtocol).trim().toLowerCase();
         if (protocol.contains('rdp')) return ConnectionProtocol.rdp;
         if (protocol.contains('telnet')) return ConnectionProtocol.telnet;
+        if (protocol.contains('serial')) return ConnectionProtocol.serial;
         return ConnectionProtocol.ssh;
       }
       if (iConnType != -1) {

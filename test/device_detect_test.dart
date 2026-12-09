@@ -33,6 +33,17 @@ void main() {
         DeviceKind.paloalto,
       );
       expect(detectDevice(output: 'Version: FortiGate-60F v7.2.5,build1517\r\n'), DeviceKind.fortinet);
+      // No banner, a random identification line: the prompt or FortiOS's errors.
+      expect(detectDeviceKind(serverVersion: 'SSH-2.0-xYz12AbC', output: '\r\nFGT60FTK00000000 # '),
+          (kind: DeviceKind.fortinet, certain: true));
+      expect(detectDeviceKind(output: '\r\nFW-01 (root) # '), (kind: DeviceKind.fortinet, certain: false));
+      expect(detectDeviceKind(output: r'FW-01 $ '), (kind: DeviceKind.fortinet, certain: false));
+      expect(detectDevice(output: 'FW-01 # foo\r\nUnknown action 0\r\nFW-01 # '), DeviceKind.fortinet);
+      expect(detectDevice(output: 'command parse error before \'x\'\r\nCommand fail. Return code -61\r\n'),
+          DeviceKind.fortinet);
+      // Prompts of other makers stay theirs.
+      expect(detectDevice(output: 'SW-01# '), isNull);
+      expect(detectDevice(output: '(Aruba7010) # '), isNull);
       expect(
         detectDevice(output: 'Info: The max number of VTY users is 10, and the number\r\n'
             '      of current VTY users on line is 1.\r\n<SW-01>'),

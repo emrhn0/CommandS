@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../providers/app_state.dart';
+import '../services/serial_session.dart';
 import 'app_dialog.dart';
 import 'app_select.dart';
 import 'credential_profiles.dart';
@@ -155,14 +158,25 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
   }
 
   SavedConnection? _build() {
-    final host = _host.text.trim();
+    var host = _host.text.trim();
     if (host.isEmpty) return null;
+    if (_protocol == ConnectionProtocol.serial) {
+      // COM3 or 3 on Windows, tty.usbserial-120 or /dev/... on macOS.
+      final target = parseSerialTarget(
+        '${host.replaceFirst(RegExp(r'^(COM|/dev/)', caseSensitive: false), '')}:${_port.text.trim()}',
+        windows: Platform.isWindows,
+      );
+      if (target == null) return null;
+      host = target.port;
+      _port.text = '${target.baud}';
+    }
     final enteredName = _name.text.trim();
     final autoName = _protocol == ConnectionProtocol.ssh &&
         (enteredName.isEmpty ||
             (widget.existing?.autoNamePending == true && enteredName == widget.existing!.name));
     final port = int.tryParse(_port.text.trim()) ?? _protocol.defaultPort;
     final telnet = _protocol == ConnectionProtocol.telnet;
+    final serial = _protocol == ConnectionProtocol.serial;
     return SavedConnection(
       // Keeping the id means an edit updates the entry instead of cloning it.
       id: widget.existing?.id,
@@ -170,22 +184,22 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
       autoNamePending: autoName,
       host: host,
       port: port,
-      username: _username.text.trim(),
+      username: serial ? '' : _username.text.trim(),
       // A saved connection always remembers whatever password field it was
       // given — that's the point of typing one in here. An empty field just
       // means "ask at connect time", same as before.
       rememberPassword: true,
-      password: _password.text,
+      password: serial ? '' : _password.text,
       enablePassword: _protocol == ConnectionProtocol.ssh ? _enablePassword.text : '',
       folderId: _folderId,
       protocol: _protocol,
-      domain: telnet || _domain.text.trim().isEmpty ? null : _domain.text.trim(),
+      domain: telnet || serial || _domain.text.trim().isEmpty ? null : _domain.text.trim(),
       rdpClipboard: _rdpClipboard,
       rdpWallpaper: _rdpWallpaper,
       recordSessionByDefault: _protocol != ConnectionProtocol.rdp && _recordSessionByDefault,
       device: _pickedDevice ?? _detectedDevice,
       deviceManual: _pickedDevice != null,
-      credentialProfileId: _profileId,
+      credentialProfileId: serial ? null : _profileId,
       answerLoginQuestionYes: _protocol == ConnectionProtocol.ssh && _answerLoginYes,
       sshAlgorithms: _protocol == ConnectionProtocol.ssh
           ? _sshAlgorithms : const SshAlgorithms.defaults(),
@@ -259,7 +273,12 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
     final app = context.read<AppState>();
     final messenger = ScaffoldMessenger.of(context);
     final conn = _build();
-    if (conn == null) return;
+    if (conn == null) {
+      if (_protocol == ConnectionProtocol.serial && _host.text.trim().isNotEmpty) {
+        messenger.showSnackBar(SnackBar(content: Text(tr('Enter a serial port such as COM3 and a speed such as 9600.'))));
+      }
+      return;
+    }
     await app.upsertConnection(conn);
     if (!mounted) return;
     Navigator.pop(context, conn);
@@ -356,6 +375,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
     final app = context.watch<AppState>();
     final rdp = _protocol == ConnectionProtocol.rdp;
     final telnet = _protocol == ConnectionProtocol.telnet;
+    final serial = _protocol == ConnectionProtocol.serial;
     return AppDialog(
       title: tr(
         _isEdit
@@ -364,7 +384,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
             ? 'Save Connection'
             : 'New Connection',
       ),
-      icon: rdp ? Icons.desktop_windows_outlined : telnet ? Icons.settings_ethernet : Icons.terminal,
+      icon: rdp ? Icons.desktop_windows_outlined : telnet ? Icons.settings_ethernet : serial ? Icons.cable : Icons.terminal,
       width: 460,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -387,6 +407,11 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
                 label: Text('RDP'),
                 icon: Icon(Icons.desktop_windows_outlined, size: 16),
               ),
+              ButtonSegment(
+                value: ConnectionProtocol.serial,
+                label: Text('Serial'),
+                icon: Icon(Icons.cable, size: 16),
+              ),
             ],
             selected: {_protocol},
             onSelectionChanged: (s) => _setProtocol(s.first),
@@ -405,7 +430,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
             child: TextField(
               controller: _name,
               decoration: InputDecoration(
-                hintText: tr(rdp || telnet ? 'Defaults to the host' : 'Hostname after first SSH connection, otherwise host'),
+                hintText: tr(rdp || telnet || serial ? 'Defaults to the host' : 'Hostname after first SSH connection, otherwise host'),
               ),
             ),
           ),
@@ -415,14 +440,18 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
               Expanded(
                 flex: 3,
                 child: LabeledField(
-                  label: 'Host',
-                  child: TextField(controller: _host, autofocus: !_isSaveOfQuick),
+                  label: serial ? 'Serial port' : 'Host',
+                  child: TextField(
+                    controller: _host,
+                    autofocus: !_isSaveOfQuick,
+                    decoration: InputDecoration(hintText: serial ? (Platform.isWindows ? 'COM3' : 'tty.usbserial-120') : null),
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: LabeledField(
-                  label: 'Port',
+                  label: serial ? 'Baud' : 'Port',
                   child: TextField(controller: _port, keyboardType: TextInputType.number),
                 ),
               ),
@@ -439,7 +468,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
             ),
           ),
           if (!rdp) _deviceField(),
-          if (!rdp && !telnet)
+          if (!rdp && !telnet && !serial)
             LabeledField(
               label: 'SSH algorithms',
               child: OutlinedButton.icon(
@@ -449,6 +478,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
                 label: Text(_sshAlgorithms.isDefault ? tr('SSH defaults') : tr('Custom')),
               ),
             ),
+          if (!serial) ...[
           const _Section('Credentials'),
           _profileField(app),
           if (_profileId != null && app.credentialProfiles.any((p) => p.id == _profileId)) ...[
@@ -494,7 +524,8 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
             ),
             if (rdp) _passwordField(),
           ],
-          if (!rdp && !telnet) _enablePasswordField(),
+          ],
+          if (!rdp && !telnet && !serial) _enablePasswordField(),
           if (!rdp) ...[
             const _Section('Other'),
             InkWell(
@@ -512,7 +543,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
                 ],
               ),
             ),
-            if (!telnet) InkWell(
+            if (!telnet && !serial) InkWell(
               key: const Key('answer-login-yes'),
               borderRadius: BorderRadius.circular(6),
               onTap: () => setState(() => _answerLoginYes = !_answerLoginYes),

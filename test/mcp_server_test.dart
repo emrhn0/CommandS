@@ -779,6 +779,32 @@ void main() {
       expect(sent, hasLength(2), reason: 'a refused change sends nothing');
     });
 
+    test('the command mode from Settings decides what runs, and is kept', () async {
+      await gateway.setAllowed('c2', true);
+      final session = await gateway.openConnection('DEVICE-01');
+      final controller = app.tabs.last.controller as PtySessionController;
+      final sent = <String>[];
+      controller.writeOverride = sent.add;
+      answer = true;
+
+      await gateway.setCommandMode(McpCommandMode.none);
+      await expectLater(gateway.sendCommand(session, 'show version'), throwsStateError);
+
+      await gateway.setCommandMode(McpCommandMode.readOnly);
+      await gateway.sendCommand(session, 'show version');
+      await expectLater(gateway.sendCommand(session, 'configure'), throwsStateError);
+
+      await gateway.setCommandMode(McpCommandMode.all);
+      await gateway.sendCommand(session, 'configure');
+      expect(sent, ['show version\r', 'configure\r']);
+      expect(asked, isEmpty, reason: 'no mode but ask shows the dialog');
+
+      final reloaded = AppMcpGateway(app);
+      await reloaded.load();
+      expect(reloaded.commandMode, McpCommandMode.all);
+      reloaded.close();
+    });
+
     test('with no way to ask, nothing runs', () async {
       final silent = AppMcpGateway(app);
       await silent.load();

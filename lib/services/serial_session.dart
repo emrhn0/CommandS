@@ -32,6 +32,53 @@ import 'terminal_recording.dart';
   return (port: '/dev/$name', baud: baud);
 }
 
+/// The serial ports plugged in now, as the quick connect box takes them:
+/// `COM3` on Windows (from the registry list Windows keeps current as
+/// cables come and go), a name under /dev on macOS (`tty.usbserial-120`).
+List<String> listSerialPorts() {
+  if (Platform.isMacOS) {
+    try {
+      return Directory('/dev')
+          .listSync()
+          .map((e) => e.path.split('/').last)
+          .where((n) => n.startsWith('tty.') && !n.contains('Bluetooth') && n != 'tty.debug-console')
+          .toList()
+        ..sort();
+    } on FileSystemException {
+      return const [];
+    }
+  }
+  if (!Platform.isWindows) return const [];
+  return using((arena) {
+    final key = arena<IntPtr>();
+    // Missing when no port is plugged in.
+    if (RegOpenKeyEx(HKEY_LOCAL_MACHINE, r'HARDWARE\DEVICEMAP\SERIALCOMM'.toNativeUtf16(allocator: arena), 0,
+            KEY_READ, key) !=
+        ERROR_SUCCESS) {
+      return const <String>[];
+    }
+    final ports = <String>[];
+    final name = arena<Uint16>(256).cast<Utf16>();
+    final nameLength = arena<Uint32>();
+    final type = arena<Uint32>();
+    final data = arena<Uint8>(512);
+    final dataLength = arena<Uint32>();
+    try {
+      for (var i = 0;; i++) {
+        nameLength.value = 256;
+        dataLength.value = 512;
+        if (RegEnumValue(key.value, i, name, nameLength, nullptr, type, data, dataLength) != ERROR_SUCCESS) break;
+        if (type.value != REG_SZ) continue;
+        final port = data.cast<Utf16>().toDartString(length: dataLength.value ~/ 2).replaceAll('\u0000', '');
+        if (RegExp(r'^COM\d{1,3}$').hasMatch(port)) ports.add(port);
+      }
+    } finally {
+      RegCloseKey(key.value);
+    }
+    return ports..sort((a, b) => int.parse(a.substring(3)).compareTo(int.parse(b.substring(3))));
+  });
+}
+
 /// A serial console (a network device's console port) in a tab.
 ///
 /// Windows: the port is opened by the app itself through the Win32 comm
@@ -49,6 +96,7 @@ class SerialSessionController with TerminalRecording {
     required this.port,
     this.baud = defaultBaud,
     this.recordByDefault = false,
+    this.title,
     @visibleForTesting this.configurePort = true,
     @visibleForTesting bool startImmediately = true,
   }) {
@@ -77,8 +125,11 @@ class SerialSessionController with TerminalRecording {
   @override
   String get host => port;
 
+  /// A saved connection's name; quick connect shows the port.
+  final String? title;
+
   @override
-  String? get tabTitle => baud == defaultBaud ? port : '$port ($baud)';
+  String? get tabTitle => title ?? (baud == defaultBaud ? port : '$port ($baud)');
 
   final _statusController = StreamController<SessionStatus>.broadcast();
   @override

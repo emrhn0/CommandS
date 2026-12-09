@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -31,6 +33,10 @@ enum QuickProtocol {
 class QuickConnectBar extends StatefulWidget {
   const QuickConnectBar({super.key});
 
+  /// Reads the plugged-in serial ports; tests put a fake list here.
+  @visibleForTesting
+  static List<String> Function() listPorts = listSerialPorts;
+
   @override
   State<QuickConnectBar> createState() => _QuickConnectBarState();
 }
@@ -46,8 +52,35 @@ class _QuickConnectBarState extends State<QuickConnectBar> {
   /// text, so it cannot be deleted: "COM" on Windows, "/dev/" on macOS.
   static String get serialPrefix => Platform.isWindows ? 'COM' : '/dev/';
 
+  /// Serial ports plugged in, refreshed every two seconds so a cable that
+  /// is plugged in or out shows up without looking in Device Manager.
+  List<String> _ports = const [];
+  Timer? _portTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _scanPorts();
+    _portTimer = Timer.periodic(const Duration(seconds: 2), (_) => _scanPorts());
+  }
+
+  void _scanPorts() {
+    if (_protocol != QuickProtocol.serial) return;
+    final ports = QuickConnectBar.listPorts();
+    if (listEquals(ports, _ports)) return;
+    final added = ports.where((p) => !_ports.contains(p)).toList();
+    setState(() => _ports = ports);
+    // A cable just plugged in is the one to connect to: offer it, unless
+    // something is already typed.
+    if (added.isNotEmpty && _controller.text.isEmpty) _controller.text = _typed(added.last);
+  }
+
+  /// What goes in the box for [port]: the number after COM, or the /dev name.
+  String _typed(String port) => port.startsWith('COM') ? port.substring(3) : port;
+
   @override
   void dispose() {
+    _portTimer?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -58,7 +91,9 @@ class _QuickConnectBarState extends State<QuickConnectBar> {
       // A port number is no host and a host is no port: start empty.
       if ((p == QuickProtocol.serial) != (_protocol == QuickProtocol.serial)) _controller.clear();
       _protocol = p;
+      _ports = const [];
     });
+    _scanPorts();
   }
 
   void _connect() {
@@ -197,6 +232,31 @@ class _QuickConnectBarState extends State<QuickConnectBar> {
               _ProtocolPicker(value: _protocol, onChanged: _setProtocol),
             ],
           ),
+          if (serial && _ports.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                children: [
+                  for (final port in _ports)
+                    ActionChip(
+                      key: ValueKey('serial-port-$port'),
+                      label: Text(port, style: const TextStyle(fontSize: 11)),
+                      tooltip: tr('Connect'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: EdgeInsets.zero,
+                      onPressed: () {
+                        // Keeps a speed typed after the colon.
+                        final colon = _controller.text.indexOf(':');
+                        _controller.text = _typed(port) + (colon < 0 ? '' : _controller.text.substring(colon));
+                        _connect();
+                      },
+                    ),
+                ],
+              ),
+            ),
           if (_protocol == QuickProtocol.telnet)
             Padding(
               padding: const EdgeInsets.only(top: 4),

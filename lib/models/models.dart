@@ -9,7 +9,10 @@ const _uuid = Uuid();
 enum ConnectionProtocol {
   ssh('SSH', 22),
   rdp('RDP', 3389),
-  telnet('Telnet', 23);
+  telnet('Telnet', 23),
+  // A console cable: host holds the port (COM3, /dev/tty.usbserial-120)
+  // and port the speed in baud.
+  serial('Serial', 9600);
 
   const ConnectionProtocol(this.label, this.defaultPort);
   final String label;

@@ -1890,6 +1890,7 @@ class _ConnectionRow extends StatelessWidget {
       icon: switch (conn.protocol) {
         ConnectionProtocol.rdp => Icons.desktop_windows_outlined,
         ConnectionProtocol.telnet => Icons.settings_ethernet,
+        ConnectionProtocol.serial => Icons.cable,
         ConnectionProtocol.ssh => Icons.terminal,
       },
       leading: switch (DeviceIcon.of(conn)) {

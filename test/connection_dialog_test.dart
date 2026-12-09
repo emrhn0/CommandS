@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:commands/models/models.dart';
 import 'package:commands/providers/app_state.dart';
 import 'package:commands/services/open_ssh_algorithms.dart';
@@ -12,6 +14,45 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  testWidgets('a serial console is saved with its port and speed, and loads back', (tester) async {
+    tester.view.physicalSize = const Size(1000, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final app = AppState();
+    await app.ready;
+    addTearDown(app.dispose);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(builder: (context) => Scaffold(
+          body: TextButton(onPressed: () => showNewConnectionDialog(context), child: const Text('open')),
+        )),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Serial'));
+    await tester.pumpAndSettle();
+    expect(find.text('Username'), findsNothing, reason: 'a console cable has no saved login');
+    expect(find.text('Baud'), findsOneWidget);
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'DEVICE-01 console');
+    await tester.enterText(fields.at(1), 'com3');
+    await tester.enterText(fields.at(2), '115200');
+    final save = find.widgetWithText(OutlinedButton, 'Save');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    final saved = (await StorageService().loadConnections()).single;
+    expect(saved.protocol, ConnectionProtocol.serial);
+    expect(saved.host, 'COM3');
+    expect(saved.port, 115200);
+    expect(saved.name, 'DEVICE-01 console');
+    await tester.pumpWidget(const SizedBox());
+  }, skip: !Platform.isWindows);
+
   testWidgets('SSH algorithm selection saves, reloads and resets from the connection editor', (tester) async {
     final ssh = PtySessionController.openSshExecutable;
     tester.view.physicalSize = const Size(1000, 900);

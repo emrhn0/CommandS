@@ -541,6 +541,34 @@ class _McpPanelState extends State<_McpPanel> {
           ),
           const SizedBox(height: 10),
           _McpConnectionPicker(gateway: gateway),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Expanded(child: Text(tr('Commands an agent may send'))),
+              ListenableBuilder(
+                listenable: gateway,
+                builder: (context, _) => SizedBox(
+                  width: 250,
+                  child: AppSelect<McpCommandMode>(
+                    key: const ValueKey('mcp-command-mode'),
+                    value: gateway.commandMode,
+                    onChanged: gateway.setCommandMode,
+                    items: [
+                      AppSelectItem(McpCommandMode.none, tr('None')),
+                      AppSelectItem(McpCommandMode.readOnly, tr('Read-only only')),
+                      AppSelectItem(McpCommandMode.ask, tr('Read-only, ask for the rest')),
+                      AppSelectItem(McpCommandMode.all, tr('All commands')),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            tr('Read-only means show and display commands on network devices. With All commands, nothing is asked: the agent can change or reload a device.'),
+            style: TextStyle(fontSize: 12, color: secondary),
+          ),
         ],
         if (server.error case final error?) ...[
           const SizedBox(height: 8),
