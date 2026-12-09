@@ -305,6 +305,12 @@ class AppTheme {
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.selected) ? accent : border,
         ),
+        // No grey press halo or growing thumb as on a phone; a keyboard
+        // focus still shows.
+        overlayColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.focused) ? accent.withValues(alpha: 0.18) : Colors.transparent,
+        ),
+        thumbIcon: const WidgetStatePropertyAll(Icon(null)),
       ),
       checkboxTheme: CheckboxThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(3)),

@@ -360,15 +360,15 @@ class _SessionLogSettingsState extends State<_SessionLogSettings> {
           Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12)),
         ],
         const SizedBox(height: 12),
-        Material(
-          type: MaterialType.transparency,
-          child: SwitchListTile(
-            key: const ValueKey('record-serial-sessions'),
-            contentPadding: EdgeInsets.zero,
-            title: Text(tr('Record serial sessions automatically')),
-            value: context.watch<AppState>().recordSerialSessions,
-            onChanged: context.read<AppState>().setRecordSerialSessions,
-          ),
+        Row(
+          children: [
+            Expanded(child: Text(tr('Record serial sessions automatically'))),
+            Switch(
+              key: const ValueKey('record-serial-sessions'),
+              value: context.watch<AppState>().recordSerialSessions,
+              onChanged: context.read<AppState>().setRecordSerialSessions,
+            ),
+          ],
         ),
       ],
     );
@@ -1667,17 +1667,25 @@ class _TerminalAppearanceState extends State<_TerminalAppearance> {
           },
         ),
         const SizedBox(height: 16),
-        Material(
-          type: MaterialType.transparency,
-          child: SwitchListTile(
-            key: const ValueKey('highlight-keywords'),
-            contentPadding: EdgeInsets.zero,
-            title: Text(tr('Colour interface states')),
-            subtitle: Text(tr('up and connected in green; down, notconnect and err-disabled in red.'),
-                style: TextStyle(fontSize: 12, color: dim)),
-            value: app.highlightKeywords,
-            onChanged: app.setHighlightKeywords,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(tr('Colour interface states')),
+                  const SizedBox(height: 4),
+                  Text(tr('up and connected in green; down, notconnect and err-disabled in red.'),
+                      style: TextStyle(fontSize: 12, color: dim)),
+                ],
+              ),
+            ),
+            Switch(
+              key: const ValueKey('highlight-keywords'),
+              value: app.highlightKeywords,
+              onChanged: app.setHighlightKeywords,
+            ),
+          ],
         ),
       ],
     );

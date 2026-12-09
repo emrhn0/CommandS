@@ -278,10 +278,10 @@ void main() {
     ));
     await tester.pumpAndSettle();
     final toggle = find.byKey(const ValueKey('record-serial-sessions'));
-    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    expect(tester.widget<Switch>(toggle).value, isFalse);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(tester.widget<Switch>(toggle).value, isTrue);
     expect(serial.recordByDefault, isTrue, reason: 'also applies on reconnect');
     final reloaded = AppState();
     await reloaded.ready;
