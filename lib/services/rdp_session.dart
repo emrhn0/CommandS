@@ -31,6 +31,15 @@ import 'session_controller.dart';
 ///     rather than a stretched copy of the resolution negotiated at connect
 ///     time. The manual "reconnect to fit" button only survives as a fallback
 ///     for servers older than 2012 R2, which have no dynamic resolution.
+/// The domain sent to the control. Left empty, the control picks a domain of
+/// its own and a local account fails; `.` means this PC, as `.\user` does in
+/// mstsc. A user written as `DOMAIN\user` or `user@domain` keeps its own.
+String rdpDomain(String? domain, String username) {
+  final d = domain?.trim() ?? '';
+  if (d.isNotEmpty || username.contains(r'\') || username.contains('@')) return d;
+  return '.';
+}
+
 class RdpSessionController implements SessionController {
   RdpSessionController(this.conn) : host = conn.host {
     tabTitle = conn.name;
@@ -130,7 +139,7 @@ class RdpSessionController implements SessionController {
         host: conn.host,
         port: _port,
         username: conn.username,
-        domain: conn.domain ?? '',
+        domain: rdpDomain(conn.domain, conn.username),
         password: conn.rememberPassword ? conn.password : '',
         width: physical.width,
         height: physical.height,
