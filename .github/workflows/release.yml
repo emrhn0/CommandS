@@ -67,6 +67,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # windows-2025 images from 2026-12-07 have no unzip, which
+      # flutter-action needs to unpack the SDK.
+      - name: Provide unzip
+        shell: bash
+        run: command -v unzip || choco install unzip -y --no-progress
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: stable
@@ -93,6 +98,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # windows-2025 images from 2026-12-07 have no unzip, which
+      # flutter-action needs to unpack the SDK.
+      - name: Provide unzip
+        shell: bash
+        run: command -v unzip || choco install unzip -y --no-progress
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: stable
