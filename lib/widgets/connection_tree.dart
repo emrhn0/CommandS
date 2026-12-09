@@ -47,10 +47,10 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
   final _search = TextEditingController();
   String _query = '';
 
-  // Folders start collapsed — expansion state lives here (not per-tile) so
-  // building the visible row list stays a single flat pass instead of a
-  // fully-materialized nested widget tree (which crawled with 200+ entries).
-  final Set<String> _expanded = {};
+  void _expandFolders(Iterable<String> ids) {
+    final app = context.read<AppState>();
+    app.setExpandedSidebarFolders({...app.expandedSidebarFolders, ...ids});
+  }
 
   // Ctrl/Shift+click multi-select, RDM-style — Ctrl+click.dart's not a typo,
   // it toggles individual rows; Shift+click extends from the last click.
@@ -145,9 +145,9 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
       await app.moveLayoutToFolder(id, target);
     }
     if (!mounted) return;
+    // Show where they went, still selected, as Explorer does.
+    if (target != null) _expandFolders([target]);
     setState(() {
-      // Show where they went, still selected, as Explorer does.
-      if (target != null) _expanded.add(target);
       _selected
         ..clear()
         ..addAll([...items.folderIds, ...items.connectionIds, ...items.layoutIds]);
@@ -157,10 +157,10 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
   void _startHoverExpand(String folderId) {
     if (_hoverFolderId == folderId) return;
     _stopHoverExpand();
-    if (_expanded.contains(folderId)) return;
+    if (context.read<AppState>().expandedSidebarFolders.contains(folderId)) return;
     _hoverFolderId = folderId;
     _hoverExpand = Timer(const Duration(milliseconds: 700), () {
-      if (mounted && _hoverFolderId == folderId) setState(() => _expanded.add(folderId));
+      if (mounted && _hoverFolderId == folderId) _expandFolders([folderId]);
     });
   }
 
@@ -246,8 +246,8 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
     }
     await app.placeFolders(items.folderIds, target.parentId, before: before);
     if (!mounted) return;
+    if (target.parentId case final parentId?) _expandFolders([parentId]);
     setState(() {
-      if (target.parentId != null) _expanded.add(target.parentId!);
       _selected
         ..clear()
         ..addAll(items.folderIds);
@@ -277,8 +277,8 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
     }
     await app.placeConnections(items.connectionIds, target.folderId, before: before);
     if (!mounted) return;
+    if (target.folderId case final folderId?) _expandFolders([folderId]);
     setState(() {
-      if (target.folderId != null) _expanded.add(target.folderId!);
       _selected
         ..clear()
         ..addAll(items.connectionIds);
@@ -380,15 +380,15 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
     if (folder == null && conn == null) return;
     final parentOf = {for (final f in app.folders) f.id: f.parentId};
     var cursor = folder?.parentId ?? conn?.folderId;
-    final seen = <String>{};
+    final foldersToOpen = <String>{};
+    while (cursor != null && foldersToOpen.add(cursor)) {
+      cursor = parentOf[cursor];
+    }
+    if (folder != null) foldersToOpen.add(folder.id);
+    _expandFolders(foldersToOpen);
     setState(() {
       _search.clear();
       _query = '';
-      while (cursor != null && seen.add(cursor!)) {
-        _expanded.add(cursor!);
-        cursor = parentOf[cursor];
-      }
-      if (folder != null) _expanded.add(folder.id);
       _selected
         ..clear()
         ..add(id);
@@ -448,7 +448,7 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
     void walk(String? parentId, int depth) {
       for (final folder in foldersUnder(parentId)) {
         rows.add(_Row.folder(folder, depth));
-        if (_expanded.contains(folder.id)) {
+        if (app.expandedSidebarFolders.contains(folder.id)) {
           walk(folder.id, depth + 1);
           for (final layout in layoutsUnder(folder.id)) {
             rows.add(_Row.layout(layout, depth + 1));
@@ -657,9 +657,9 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
     if (key == null || !mounted) return;
     switch (key) {
       case 'collapseAll':
-        setState(_expanded.clear);
+        app.setExpandedSidebarFolders(const []);
       case 'expandAll':
-        setState(() => _expanded.addAll(app.folders.map((f) => f.id)));
+        app.setExpandedSidebarFolders(app.folders.map((f) => f.id));
       case 'select':
         _toggleSelectMode();
       default:
@@ -1061,25 +1061,26 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
   );
 
   Widget _buildRow(_Row row, List<_Row> rows, Map<String, SessionStatus> openByFolder) {
-    if (row.folder != null) {
-      final expanded = _expanded.contains(row.folder!.id);
-      void toggle() => setState(() {
+    final folder = row.folder;
+    if (folder != null) {
+      final app = context.read<AppState>();
+      final expanded = app.expandedSidebarFolders.contains(folder.id);
+      void toggle() {
         if (!_selectMode) _selected.clear();
-        if (expanded) {
-          _expanded.remove(row.folder!.id);
-        } else {
-          _expanded.add(row.folder!.id);
-        }
-      });
+        final next = {...app.expandedSidebarFolders};
+        if (!next.remove(folder.id)) next.add(folder.id);
+        app.setExpandedSidebarFolders(next);
+      }
+
       return _FolderRow(
-        folder: row.folder!,
+        folder: folder,
         depth: row.depth,
-        openStatus: openByFolder[row.folder!.id],
+        openStatus: openByFolder[folder.id],
         expanded: expanded,
-        selected: _selected.contains(row.folder!.id),
-        ticked: _selectMode ? _selected.contains(row.folder!.id) : null,
-        group: _folderGroupFor(row.folder!.id, context.read<AppState>()),
-        onDeleteGroup: () => _deleteSelected(context.read<AppState>()),
+        selected: _selected.contains(folder.id),
+        ticked: _selectMode ? _selected.contains(folder.id) : null,
+        group: _folderGroupFor(folder.id, app),
+        onDeleteGroup: () => _deleteSelected(app),
         onSelect: () => _handleRowSelect(row, rows),
         onSecondary: () => _handleRowSecondary(row),
         onOpen: _selectMode ? () {} : toggle,

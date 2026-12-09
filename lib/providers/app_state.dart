@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui show PlatformDispatcher;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -424,6 +424,7 @@ class AppState extends ChangeNotifier {
   static const _kFavorites = 'commands.favorites';
   static const _kSidebarWidth = 'commands.sidebarWidth';
   static const _kSidebarVisible = 'commands.sidebarVisible';
+  static const _kExpandedSidebarFolders = 'commands.expandedSidebarFolders';
   static const _kCustomLayouts = 'commands.customLayouts';
   static const _kRecordSerialSessions = 'commands.recordSerialSessions';
 
@@ -577,6 +578,10 @@ class AppState extends ChangeNotifier {
     }
     sidebarWidth = (prefs.getDouble(_kSidebarWidth) ?? defaultSidebarWidth).clamp(minSidebarWidth, maxSidebarWidth);
     sidebarVisible = prefs.getBool(_kSidebarVisible) ?? true;
+    final folderIds = folders.map((folder) => folder.id).toSet();
+    _expandedSidebarFolders = Set.unmodifiable(
+      (prefs.getStringList(_kExpandedSidebarFolders) ?? const <String>[]).where(folderIds.contains),
+    );
     customLayouts = [
       for (final raw in prefs.getStringList(_kCustomLayouts) ?? const <String>[]) ?_readCustomLayout(raw),
     ];
@@ -1416,6 +1421,20 @@ class AppState extends ChangeNotifier {
     sidebarVisible = visible;
     notifyListeners();
     SharedPreferences.getInstance().then((p) => p.setBool(_kSidebarVisible, visible));
+  }
+
+  /// Folder expansion is saved independently of the sidebar's visibility.
+  Set<String> _expandedSidebarFolders = const {};
+  Set<String> get expandedSidebarFolders => _expandedSidebarFolders;
+
+  void setExpandedSidebarFolders(Iterable<String> folderIds) {
+    final expanded = Set<String>.unmodifiable(folderIds);
+    if (setEquals(expanded, _expandedSidebarFolders)) return;
+    _expandedSidebarFolders = expanded;
+    unawaited(SharedPreferences.getInstance().then(
+      (prefs) => prefs.setStringList(_kExpandedSidebarFolders, expanded.toList()),
+    ));
+    notifyListeners();
   }
 
   Future<void> moveFolderToFolder(String folderId, String? parentId) async {
