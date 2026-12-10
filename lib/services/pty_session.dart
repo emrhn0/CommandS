@@ -20,6 +20,7 @@ import 'keyword_highlight.dart';
 import 'session_controller.dart';
 import 'terminal_recording.dart';
 import 'ssh_options.dart';
+import 'ssh_identity_file.dart';
 import 'sudo_prompt_watcher.dart';
 import 'sftp_client.dart';
 import 'sftp_transfer.dart';
@@ -63,6 +64,8 @@ class PtySessionController with TerminalRecording {
     this.tabTitle,
     this.recordByDefault = false,
     this.sshAlgorithms = const SshAlgorithms.defaults(),
+    this.sshIdentity,
+    this.sshForwardAgent,
     @visibleForTesting bool startImmediately = true,
   // Callers pass credential parameters; named parameters cannot
   // initialise the private fields directly, as the lint would like.
@@ -89,6 +92,8 @@ class PtySessionController with TerminalRecording {
   @override
   final bool recordByDefault;
   final SshAlgorithms sshAlgorithms;
+  SshIdentity? sshIdentity;
+  bool? sshForwardAgent;
   @override
   String? tabTitle;
 
@@ -100,15 +105,16 @@ class PtySessionController with TerminalRecording {
   final String _enablePassword;
 
   /// Used only in memory to identify a rejected set of saved credentials.
-  Digest get sshLoginKey => _loginKey(host, port, _savedUsername, _password);
+  Digest get sshLoginKey => _loginKey(host, port, _savedUsername, _password, sshIdentity);
 
   static Digest savedSshLoginKey(SavedConnection resolved) => _loginKey(
     resolved.host, resolved.port, resolved.username,
     resolved.rememberPassword ? resolved.password : '',
+    resolved.sshIdentity,
   );
 
-  static Digest _loginKey(String host, int port, String username, String password) =>
-      sha256.convert(utf8.encode(jsonEncode([host, port, username, password])));
+  static Digest _loginKey(String host, int port, String username, String password, SshIdentity? identity) =>
+      sha256.convert(utf8.encode(jsonEncode([host, port, username, password, identity?.toJson(includeSecrets: true)])));
 
   /// Settings for a second, independent tab. The username may have been
   /// learned from `login as:` since this session was opened.
@@ -124,6 +130,8 @@ class PtySessionController with TerminalRecording {
     enablePassword: _enablePassword,
     recordSessionByDefault: recordByDefault,
     sshAlgorithms: sshAlgorithms,
+    sshIdentity: sshIdentity,
+    sshForwardAgent: sshForwardAgent,
   );
 
   @override
@@ -261,7 +269,9 @@ class PtySessionController with TerminalRecording {
   /// Opens a separate SFTP channel with this tab's resolved login and SSH
   /// compatibility options. The terminal process remains independent.
   /// What another window needs to open SFTP to this session's device.
-  Future<({String host, int port, String username, String password, List<String> sshOptions})> sftpConnection() async {
+  Future<({
+    String host, int port, String username, String password, List<String> sshOptions, SshIdentity? sshIdentity,
+  })> sftpConnection() async {
     final client = await createSftpClient();
     return (
       host: client.host,
@@ -269,6 +279,7 @@ class PtySessionController with TerminalRecording {
       username: client.username,
       password: client.password,
       sshOptions: client.sshOptions,
+      sshIdentity: client.sshIdentity,
     );
   }
 
@@ -282,7 +293,7 @@ class PtySessionController with TerminalRecording {
     }
     final options = await OpenSshAlgorithms.arguments(ssh, sshAlgorithms);
     return OpenSshSftpClient(host: host, port: port, username: _username,
-        password: password ?? _password, sshOptions: options);
+        password: password ?? _password, sshOptions: options, sshIdentity: sshIdentity);
   }
 
   LoginWatcher? _login;
@@ -518,6 +529,8 @@ class PtySessionController with TerminalRecording {
       if (_savedUsername != credentials.username) _username = credentials.username;
       _savedUsername = credentials.username;
       _password = credentials.rememberPassword ? credentials.password : '';
+      sshIdentity = credentials.sshIdentity;
+      sshForwardAgent = credentials.sshForwardAgent;
     }
     lastError = null;
     terminal.write('\r\n');
@@ -790,7 +803,7 @@ class PtySessionController with TerminalRecording {
 
   /// The arguments for one OpenSSH session, platform aside. [knownHosts] is
   /// where host keys are remembered.
-  Future<List<String>> _sshArgs(String ssh, {required String knownHosts}) async {
+  Future<List<String>> _sshArgs(String ssh, {required String knownHosts, String? identityFile}) async {
     final args = <String>['-t', '-p', '$port'];
     args.addAll(await OpenSshAlgorithms.arguments(ssh, sshAlgorithms));
     // A host seen for the first time is remembered without a question (as
@@ -798,25 +811,33 @@ class PtySessionController with TerminalRecording {
     args.addAll(['-o', 'StrictHostKeyChecking=accept-new', '-o', 'UserKnownHostsFile=$knownHosts']);
     // Keeps idle sessions through NAT and firewall timeouts.
     args.addAll(['-o', 'ServerAliveInterval=30', '-o', 'ConnectTimeout=15']);
-    if (_password.isNotEmpty) {
-      // The saved password is what this connection is for: skip the
-      // key/agent attempts that would each go through the helper first.
-      // Network gear that only offers keyboard-interactive (the Cisco case)
-      // is covered by listing it ahead of plain password auth.
-      args.addAll(['-o', 'PreferredAuthentications=keyboard-interactive,password']);
-      args.addAll(['-o', 'NumberOfPasswordPrompts=1']);
-    }
+    args.addAll(sshAuthenticationOptions(
+      identityFile: identityFile,
+      forwardAgent: sshForwardAgent,
+      hasPassword: _password.isNotEmpty,
+    ));
     args.add('$_username@$host');
     return args;
   }
 
   Future<void> _startOpenSsh(String ssh, int generation) async {
-    final dir = _scratchDir = await Directory.systemTemp.createTemp('commands_');
+    final dir = await Directory.systemTemp.createTemp('commands_');
+    try {
+      if (generation != _generation) return;
+      final identity = sshIdentity;
+      final identityFile = identity == null ? null : await prepareSshIdentity(identity, dir, ssh);
+      if (generation != _generation) return;
+      await _launchOpenSsh(ssh, generation, dir, identityFile);
+    } finally {
+      if (!identical(_scratchDir, dir)) _deleteScratch(dir);
+    }
+  }
+
+  Future<void> _launchOpenSsh(String ssh, int generation, Directory dir, String? identityFile) async {
     final env = Map<String, String>.from(Platform.environment);
     env['TERM'] = 'xterm-256color';
 
     if (_password.isNotEmpty) {
-      _passwordMarker = File.fromUri(dir.uri.resolve('password-sent'));
       // OpenSSH has no password flag, so it goes through its askpass hook,
       // forced even though we are on a real terminal. The helper reads the
       // password from an environment variable it inherits: nothing secret is
@@ -825,19 +846,7 @@ class PtySessionController with TerminalRecording {
       // "(yes/no)" question at login (a firewall's banner acknowledgement)
       // is answered yes -- answering it with the password failed the login.
       // Host-key questions never reach it: see StrictHostKeyChecking.
-      String askpass;
-      if (Platform.isWindows) {
-        final ps1 = File('${dir.path}\\askpass.ps1');
-        await ps1.writeAsString(windowsAskpassPs1);
-        final cmd = File('${dir.path}\\askpass.cmd');
-        await cmd.writeAsString(windowsAskpassCmd);
-        askpass = cmd.path;
-      } else {
-        final sh = File('${dir.path}/askpass.sh');
-        await sh.writeAsString(terminalAskpassSh);
-        await Process.run('/bin/chmod', ['700', sh.path]);
-        askpass = sh.path;
-      }
+      final askpass = await writeSshAskpass(dir, unixScript: terminalAskpassSh);
       env['COMMANDS_SSH_PASSWORD'] = _password;
       env['COMMANDS_SSH_SINGLE_PASSWORD'] = '1';
       env['COMMANDS_SSH_CLIENT_PATH'] = ssh;
@@ -852,20 +861,26 @@ class PtySessionController with TerminalRecording {
       // which keeps a non-ASCII profile path out of the file's own encoding.
       final hostsDir = Directory('${Platform.environment['APPDATA']}\\$appDataDirName');
       if (!hostsDir.existsSync()) hostsDir.createSync(recursive: true);
-      final args = await _sshArgs(ssh, knownHosts: knownHostsOption(HostKeys.knownHostsFile()));
+      if (identityFile != null) env['COMMANDS_SSH_IDENTITY'] = identityFile;
+      final args = await _sshArgs(ssh,
+        knownHosts: knownHostsOption(HostKeys.knownHostsFile()),
+        identityFile: identityFile == null ? null : '%COMMANDS_SSH_IDENTITY%',
+      );
       if (generation != _generation) return;
       // flutter_pty's Windows backend concatenates argv without quoting *and*
       // repeats the executable as argv[1]; a batch wrapper sidesteps both,
       // with the real command line quoted by us. Every argument is a
-      // constant, a number, a validated algorithm name, or a host/user checked against _safeHost /
-      // _safeUser above.
+      // constant, a number, a validated algorithm name, or a validated host/user.
+      // The identity path is expanded inside quotes from the environment.
       final launcher = File('${dir.path}\\connect.cmd');
       await launcher.writeAsString(
         '@echo off\r\n'
+        'setlocal DisableDelayedExpansion\r\n'
         // UTF-8 console, or non-ASCII banners and prompts come out mangled.
         'chcp 65001 >nul\r\n'
         '"$ssh" ${args.map((a) => '"$a"').join(' ')}\r\n',
       );
+      if (generation != _generation) return;
       _pty = Pty.start(
         launcher.path,
         // flutter_pty only forwards a handful of POSIX-ish variables by
@@ -878,7 +893,7 @@ class PtySessionController with TerminalRecording {
       );
     } else {
       final home = Platform.environment['HOME'] ?? '';
-      final args = await _sshArgs(ssh, knownHosts: knownHostsOption('$home/.ssh/known_hosts'));
+      final args = await _sshArgs(ssh, knownHosts: knownHostsOption('$home/.ssh/known_hosts'), identityFile: identityFile);
       if (generation != _generation) return;
       // flutter_pty forwards a short allowlist otherwise, and a bundle started
       // from Finder has almost no environment to begin with.
@@ -892,12 +907,18 @@ class PtySessionController with TerminalRecording {
         rows: terminal.viewHeight,
       );
     }
+    _scratchDir = dir;
+    if (_password.isNotEmpty) _passwordMarker = File.fromUri(dir.uri.resolve('password-sent'));
     _attachPty(generation, cleanUpEarly: false);
   }
 
   // ---- plink (Windows without OpenSSH) ----
 
   Future<void> _startPlink(int generation) async {
+    if (sshIdentity != null || sshForwardAgent == true) {
+      _fail(tr('SSH keys and agent forwarding require OpenSSH.'));
+      return;
+    }
     if (!sshAlgorithms.isDefault) {
       _fail(tr('Custom SSH algorithms require OpenSSH.'));
       return;
@@ -1136,6 +1157,10 @@ class PtySessionController with TerminalRecording {
     final dir = _scratchDir;
     if (dir == null) return;
     _scratchDir = null;
+    _deleteScratch(dir);
+  }
+
+  void _deleteScratch(Directory dir) {
     try {
       if (dir.existsSync()) dir.deleteSync(recursive: true);
     } catch (_) {

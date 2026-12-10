@@ -20,6 +20,7 @@ import '../widgets/app_select.dart';
 import '../widgets/backups_panel.dart';
 import '../widgets/color_picker_dialog.dart';
 import '../widgets/credential_profiles.dart';
+import '../widgets/ssh_identity_editor.dart';
 import '../widgets/hotkeys_panel.dart';
 import '../widgets/custom_title_bar.dart';
 import '../widgets/import_export_dialog.dart';
@@ -94,6 +95,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _Section(children: [_ImportExport()]),
           SizedBox(height: 18),
           _Section(title: 'Credential profiles', children: [CredentialProfilesPanel()]),
+          SizedBox(height: 18),
+          _Section(title: 'SSH key vault', children: [SshKeyVaultPanel()]),
           SizedBox(height: 18),
           _Section(title: 'Backups', children: [BackupsPanel()]),
         ];

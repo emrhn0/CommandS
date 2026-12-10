@@ -203,7 +203,8 @@ class AppState extends ChangeNotifier {
     return SavedConnection.fromJson(conn.toJson())
       ..password = profile.password
       ..rememberPassword = true
-      ..username = profile.username;
+      ..username = profile.username
+      ..sshIdentity = conn.protocol == ConnectionProtocol.ssh ? profile.sshIdentity : null;
   }
 
   Future<void> upsertProfile(CredentialProfile profile) async {
@@ -230,7 +231,8 @@ class AppState extends ChangeNotifier {
         ..credentialProfileId = null
         ..username = profile.username
         ..password = profile.password
-        ..rememberPassword = true;
+        ..rememberPassword = true
+        ..sshIdentity = c.protocol == ConnectionProtocol.ssh ? profile.sshIdentity : null;
       changed = true;
     }
     credentialProfiles.removeWhere((p) => p.id == id);
@@ -1516,7 +1518,10 @@ class AppState extends ChangeNotifier {
       rememberPassword: source.rememberPassword,
       password: source.password,
       enablePassword: source.enablePassword,
+      credentialProfileId: source.credentialProfileId,
       sshAlgorithms: source.sshAlgorithms,
+      sshIdentity: source.sshIdentity,
+      sshForwardAgent: source.sshForwardAgent,
       folderId: source.folderId,
       protocol: source.protocol,
       domain: source.domain,
@@ -1832,6 +1837,8 @@ class AppState extends ChangeNotifier {
             password: conn.rememberPassword ? conn.password : '',
             enablePassword: ssh ? conn.enablePassword : '',
             sshAlgorithms: conn.sshAlgorithms,
+            sshIdentity: conn.sshIdentity,
+            sshForwardAgent: conn.sshForwardAgent,
             tabTitle: conn.name,
             recordByDefault: conn.recordSessionByDefault,
           )
@@ -2034,6 +2041,8 @@ class AppState extends ChangeNotifier {
       return SavedConnection(
         name: c.host, host: c.host, port: c.port, protocol: c.protocol,
         sshAlgorithms: c.sshAlgorithms,
+        sshIdentity: c.sshIdentity,
+        sshForwardAgent: c.sshForwardAgent,
       );
     }
     final SavedConnection? rdp = c is RdpSessionController

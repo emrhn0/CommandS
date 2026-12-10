@@ -103,8 +103,8 @@ class KeychainKeyStore implements KeyStore {
   }
 }
 
-/// Encrypts remembered passwords with AES-256-GCM. Each is bound to its
-/// connection's id, so a saved value cannot be moved onto another connection.
+/// Encrypts saved credentials with AES-256-GCM. The supplied id binds the
+/// ciphertext to the connection, profile, or key that owns it.
 class PasswordVault {
   PasswordVault(this._store);
 
@@ -119,8 +119,18 @@ class PasswordVault {
     return Platform.isMacOS ? KeychainKeyStore() : DpapiKeyStore();
   }
 
+  static PasswordVault? _platformVault;
+
+  static PasswordVault platformVault() {
+    final store = platformStore();
+    final vault = _platformVault;
+    if (vault != null && (identical(vault._store, store) || storeOverride == null)) return vault;
+    return _platformVault = PasswordVault(store);
+  }
+
   final KeyStore _store;
   Uint8List? _key;
+  Future<Uint8List>? _keyWrite;
 
   static const _prefix = 'v1:';
   static const _nonceLength = 12;
@@ -129,6 +139,20 @@ class PasswordVault {
   static Uint8List _randomBytes(int n) => Uint8List.fromList(List.generate(n, (_) => _random.nextInt(256)));
 
   Future<Uint8List> _ensureKey({required bool create}) async {
+    final cached = _key;
+    if (cached != null) return cached;
+    final writing = _keyWrite;
+    if (writing != null) return writing;
+    if (!create) return _readKey(create: false);
+    final write = _keyWrite = _readKey(create: true);
+    try {
+      return await write;
+    } finally {
+      _keyWrite = null;
+    }
+  }
+
+  Future<Uint8List> _readKey({required bool create}) async {
     final known = _key ?? await _store.read();
     if (known != null) {
       if (known.length != 32) throw StateError('Stored key has the wrong length');

@@ -12,6 +12,7 @@ import 'credential_profiles.dart';
 import 'device_icon.dart';
 import 'folder_picker.dart';
 import 'ssh_algorithms_dialog.dart';
+import 'ssh_identity_editor.dart';
 import '../l10n/strings.dart';
 
 /// RDM-style session popup — connections are never edited in an inline
@@ -81,6 +82,8 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
   /// SSH: answer the login yes/no question by itself.
   bool _answerLoginYes = false;
   SshAlgorithms _sshAlgorithms = const SshAlgorithms.defaults();
+  SshIdentity? _sshIdentity;
+  bool? _sshForwardAgent;
 
   /// The credential profile to log in with; null for this connection's own
   /// user name and password.
@@ -114,6 +117,8 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
       _recordSessionByDefault = existing.recordSessionByDefault;
       _answerLoginYes = existing.answerLoginQuestionYes;
       _sshAlgorithms = existing.sshAlgorithms;
+      _sshIdentity = existing.sshIdentity;
+      _sshForwardAgent = existing.sshForwardAgent;
       _profileId = existing.credentialProfileId;
       if (existing.deviceManual) {
         _pickedDevice = existing.device;
@@ -129,6 +134,8 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
         _protocol = prefill.protocol;
         _enablePassword.text = prefill.enablePassword;
         _sshAlgorithms = prefill.sshAlgorithms;
+        _sshIdentity = prefill.sshIdentity;
+        _sshForwardAgent = prefill.sshForwardAgent;
         _recordSessionByDefault = prefill.recordSessionByDefault;
       }
     }
@@ -203,6 +210,8 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
       answerLoginQuestionYes: _protocol == ConnectionProtocol.ssh && _answerLoginYes,
       sshAlgorithms: _protocol == ConnectionProtocol.ssh
           ? _sshAlgorithms : const SshAlgorithms.defaults(),
+      sshIdentity: _protocol == ConnectionProtocol.ssh ? _sshIdentity : null,
+      sshForwardAgent: _protocol == ConnectionProtocol.ssh ? _sshForwardAgent : null,
     );
   }
 
@@ -225,7 +234,12 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
         key: const ValueKey('profile-field'),
         value: known ? _profileId : null,
         items: [
-          AppSelectItem(null, tr('Its own user name and password'), leading: const Icon(Icons.person_outline, size: 16)),
+          AppSelectItem(
+            null,
+            _protocol == ConnectionProtocol.ssh && _sshIdentity != null
+                ? tr('This connection’s credentials') : tr('Its own user name and password'),
+            leading: const Icon(Icons.person_outline, size: 16),
+          ),
           for (final p in profiles)
             AppSelectItem(
               p.id,
@@ -373,6 +387,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final profile = app.credentialProfiles.where((p) => p.id == _profileId).firstOrNull;
     final rdp = _protocol == ConnectionProtocol.rdp;
     final telnet = _protocol == ConnectionProtocol.telnet;
     final serial = _protocol == ConnectionProtocol.serial;
@@ -468,27 +483,46 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
             ),
           ),
           if (!rdp) _deviceField(),
-          if (!rdp && !telnet && !serial)
-            LabeledField(
-              label: 'SSH algorithms',
-              child: OutlinedButton.icon(
-                key: const Key('ssh-algorithms'),
-                onPressed: _editSshAlgorithms,
-                icon: const Icon(Icons.tune, size: 16),
-                label: Text(_sshAlgorithms.isDefault ? tr('SSH defaults') : tr('Custom')),
-              ),
+          if (_protocol == ConnectionProtocol.ssh) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: LabeledField(
+                  label: 'SSH algorithms',
+                  child: OutlinedButton.icon(
+                    key: const Key('ssh-algorithms'),
+                    onPressed: _editSshAlgorithms,
+                    icon: const Icon(Icons.tune, size: 16),
+                    label: Text(_sshAlgorithms.isDefault ? tr('SSH defaults') : tr('Custom')),
+                  ),
+                )),
+                const SizedBox(width: 10),
+                Expanded(child: LabeledField(label: 'SSH agent forwarding', child: AppSelect<bool?>(
+                  key: const Key('ssh-agent-forwarding'),
+                  value: _sshForwardAgent,
+                  items: [
+                    AppSelectItem(null, tr('OpenSSH defaults')),
+                    AppSelectItem(false, tr('Off')),
+                    AppSelectItem(true, tr('On')),
+                  ],
+                  onChanged: (value) => setState(() => _sshForwardAgent = value),
+                ))),
+              ],
             ),
+            if (_sshForwardAgent == true)
+              Text(tr('This host can use your local agent while connected.'), style: Theme.of(context).textTheme.bodySmall),
+          ],
           if (!serial) ...[
           const _Section('Credentials'),
           _profileField(app),
-          if (_profileId != null && app.credentialProfiles.any((p) => p.id == _profileId)) ...[
+          if (profile != null) ...[
             Padding(
               padding: const EdgeInsets.only(left: 2, bottom: 8),
               child: Text(
-                tr("Logs in as {user} with the profile's password. Change them in the profile.", {
-                  'user': app.credentialProfiles.firstWhere((p) => p.id == _profileId).username.isEmpty
-                      ? '—'
-                      : app.credentialProfiles.firstWhere((p) => p.id == _profileId).username,
+                tr(_protocol == ConnectionProtocol.ssh && profile.sshIdentity != null
+                    ? "Uses the profile's credentials for {user}."
+                    : "Logs in as {user} with the profile's password. Change them in the profile.", {
+                  'user': profile.username.isEmpty ? '—' : profile.username,
                 }),
                 style: TextStyle(fontSize: 12, color: Theme.of(context).textTheme.bodySmall?.color),
               ),
@@ -525,7 +559,18 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
             if (rdp) _passwordField(),
           ],
           ],
-          if (!rdp && !telnet && !serial) _enablePasswordField(),
+          if (_protocol == ConnectionProtocol.ssh)
+            profile != null ? _enablePasswordField() : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _enablePasswordField()),
+                const SizedBox(width: 10),
+                Expanded(child: SshIdentityField(
+                  identity: _sshIdentity,
+                  onChanged: (value) => setState(() => _sshIdentity = value),
+                )),
+              ],
+            ),
           if (!rdp) ...[
             const _Section('Other'),
             InkWell(

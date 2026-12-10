@@ -1,8 +1,10 @@
 import 'package:uuid/uuid.dart';
 
 import 'ssh_algorithms.dart';
+import 'ssh_identity.dart';
 
 export 'ssh_algorithms.dart';
+export 'ssh_identity.dart';
 
 const _uuid = Uuid();
 
@@ -140,6 +142,8 @@ class SavedConnection {
   /// typed after it. Set when the user answers yes and keeps "Remember".
   bool answerLoginQuestionYes;
   SshAlgorithms sshAlgorithms;
+  SshIdentity? sshIdentity;
+  bool? sshForwardAgent;
 
   SavedConnection({
     String? id,
@@ -162,10 +166,12 @@ class SavedConnection {
     this.credentialProfileId,
     this.answerLoginQuestionYes = false,
     this.sshAlgorithms = const SshAlgorithms.defaults(),
+    this.sshIdentity,
+    this.sshForwardAgent,
   }) : id = id ?? _uuid.v4(),
        port = port ?? protocol.defaultPort;
 
-  Map<String, dynamic> toJson() => {
+  Map<String, dynamic> toJson({bool includeSshSecrets = false}) => {
         'id': id,
         'name': name,
         'host': host,
@@ -186,9 +192,11 @@ class SavedConnection {
         if (credentialProfileId != null) 'credentialProfileId': credentialProfileId,
         if (answerLoginQuestionYes) 'answerLoginQuestionYes': true,
         if (!sshAlgorithms.isDefault) 'sshAlgorithms': sshAlgorithms.toJson(),
+        if (sshIdentity case final identity?) 'sshIdentity': identity.toJson(includeSecrets: includeSshSecrets),
+        'sshForwardAgent': ?sshForwardAgent,
       };
 
-  factory SavedConnection.fromJson(Map<String, dynamic> json) => SavedConnection(
+  factory SavedConnection.fromJson(Map<String, dynamic> json, {bool includeSshSecrets = false}) => SavedConnection(
         id: json['id'] as String,
         name: json['name'] as String,
         host: json['host'] as String,
@@ -209,6 +217,8 @@ class SavedConnection {
         credentialProfileId: json['credentialProfileId'] as String?,
         answerLoginQuestionYes: json['answerLoginQuestionYes'] as bool? ?? false,
         sshAlgorithms: SshAlgorithms.fromJson(json['sshAlgorithms']),
+        sshIdentity: SshIdentity.fromJson(json['sshIdentity'], includeSecrets: includeSshSecrets),
+        sshForwardAgent: json['sshForwardAgent'] as bool?,
       );
 
   String get label => '$name - $host';
@@ -218,21 +228,29 @@ class SavedConnection {
 /// changed password is changed in one place. The password is encrypted in
 /// storage like a connection's.
 class CredentialProfile {
-  CredentialProfile({String? id, required this.name, this.username = '', this.password = ''})
+  CredentialProfile({String? id, required this.name, this.username = '', this.password = '', this.sshIdentity})
       : id = id ?? _uuid.v4();
 
   String id;
   String name;
   String username;
   String password;
+  SshIdentity? sshIdentity;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'username': username, 'password': password};
+  Map<String, dynamic> toJson({bool includeSshSecrets = false}) => {
+    'id': id,
+    'name': name,
+    'username': username,
+    'password': password,
+    if (sshIdentity case final identity?) 'sshIdentity': identity.toJson(includeSecrets: includeSshSecrets),
+  };
 
-  factory CredentialProfile.fromJson(Map<String, dynamic> json) => CredentialProfile(
+  factory CredentialProfile.fromJson(Map<String, dynamic> json, {bool includeSshSecrets = false}) => CredentialProfile(
         id: json['id'] as String,
         name: json['name'] as String? ?? '',
         username: json['username'] as String? ?? '',
         password: json['password'] as String? ?? '',
+        sshIdentity: SshIdentity.fromJson(json['sshIdentity'], includeSecrets: includeSshSecrets),
       );
 }
 
