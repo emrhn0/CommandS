@@ -31,7 +31,10 @@ void main() {
         'password': 'test-password',
       });
       expect(connection.sshIdentity, isNull);
-      expect(connection.sshForwardAgent, isNull);
+      expect(connection.sshForwardAgent, isFalse);
+      expect(SavedConnection.fromJson(connection.toJson()).sshForwardAgent, isFalse);
+      connection.sshForwardAgent = null;
+      expect(SavedConnection.fromJson(connection.toJson()).sshForwardAgent, isNull);
       expect(profile.sshIdentity, isNull);
       expect(profile.password, 'test-password');
     },

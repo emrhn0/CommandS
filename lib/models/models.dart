@@ -143,6 +143,7 @@ class SavedConnection {
   bool answerLoginQuestionYes;
   SshAlgorithms sshAlgorithms;
   SshIdentity? sshIdentity;
+  /// Null lets OpenSSH read ForwardAgent from its own configuration.
   bool? sshForwardAgent;
 
   SavedConnection({
@@ -167,7 +168,7 @@ class SavedConnection {
     this.answerLoginQuestionYes = false,
     this.sshAlgorithms = const SshAlgorithms.defaults(),
     this.sshIdentity,
-    this.sshForwardAgent,
+    this.sshForwardAgent = false,
   }) : id = id ?? _uuid.v4(),
        port = port ?? protocol.defaultPort;
 
@@ -193,7 +194,7 @@ class SavedConnection {
         if (answerLoginQuestionYes) 'answerLoginQuestionYes': true,
         if (!sshAlgorithms.isDefault) 'sshAlgorithms': sshAlgorithms.toJson(),
         if (sshIdentity case final identity?) 'sshIdentity': identity.toJson(includeSecrets: includeSshSecrets),
-        'sshForwardAgent': ?sshForwardAgent,
+        if (protocol == ConnectionProtocol.ssh && sshForwardAgent != false) 'sshForwardAgent': sshForwardAgent,
       };
 
   factory SavedConnection.fromJson(Map<String, dynamic> json, {bool includeSshSecrets = false}) => SavedConnection(
@@ -218,7 +219,7 @@ class SavedConnection {
         answerLoginQuestionYes: json['answerLoginQuestionYes'] as bool? ?? false,
         sshAlgorithms: SshAlgorithms.fromJson(json['sshAlgorithms']),
         sshIdentity: SshIdentity.fromJson(json['sshIdentity'], includeSecrets: includeSshSecrets),
-        sshForwardAgent: json['sshForwardAgent'] as bool?,
+        sshForwardAgent: json.containsKey('sshForwardAgent') ? json['sshForwardAgent'] as bool? : false,
       );
 
   String get label => '$name - $host';

@@ -70,7 +70,15 @@ void main() {
       }
 
       await tap(find.text('Edit device'));
-      await tap(find.byKey(const Key('ssh-identity')));
+      final identity = find.byKey(const Key('ssh-identity'));
+      final enablePassword = find.byKey(const Key('enable-password-field'));
+      final buttonOutline = find.descendant(of: identity, matching: find.byType(Material)).first;
+      final fieldBounds = tester.getRect(enablePassword);
+      final buttonBounds = tester.getRect(buttonOutline);
+      expect(buttonBounds.width, closeTo(fieldBounds.width, 0.01));
+      expect(buttonBounds.top, closeTo(fieldBounds.top, 0.01));
+      expect(buttonBounds.bottom, closeTo(fieldBounds.bottom, 0.01));
+      await tap(identity);
       await tap(find.byKey(const Key('ssh-key-source')));
       await tap(find.text('Private key file'));
       await tester.enterText(

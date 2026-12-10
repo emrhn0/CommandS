@@ -135,7 +135,7 @@ class _SshSettingsDialogState extends State<_SshSettingsDialog> {
       actions: [
         TextButton(
           onPressed: () => setState(() {
-            _forwardAgent = null;
+            _forwardAgent = false;
             for (final names in _selected.values) {
               names.clear();
             }

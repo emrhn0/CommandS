@@ -65,7 +65,7 @@ class PtySessionController with TerminalRecording {
     this.recordByDefault = false,
     this.sshAlgorithms = const SshAlgorithms.defaults(),
     this.sshIdentity,
-    this.sshForwardAgent,
+    this.sshForwardAgent = false,
     @visibleForTesting bool startImmediately = true,
   // Callers pass credential parameters; named parameters cannot
   // initialise the private fields directly, as the lint would like.

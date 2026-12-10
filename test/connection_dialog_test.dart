@@ -99,10 +99,11 @@ void main() {
     await tap(find.text('open'));
     expect(forwarding, findsNothing);
     await openSettings();
+    expect(selectedForwarding(), {false});
     await tap(find.text('On'));
     await tap(find.text('Cancel').last);
     await openSettings();
-    expect(selectedForwarding(), {null});
+    expect(selectedForwarding(), {false});
     await tap(find.text('On'));
     await tap(find.text('aes128-ctr'));
     await tap(find.text('MAC'));
@@ -132,12 +133,12 @@ void main() {
       find.widgetWithText(CheckboxListTile, 'aes128-ctr'),
     ).value, isTrue);
     await tap(find.text('Reset to default'));
-    expect(selectedForwarding(), {null});
+    expect(selectedForwarding(), {false});
     await tap(apply);
     await tap(save);
     final reset = (await storage.loadConnections()).single;
     expect(reset.sshAlgorithms.isDefault, isTrue);
-    expect(reset.sshForwardAgent, isNull);
+    expect(reset.sshForwardAgent, isFalse);
     await tester.pumpWidget(const SizedBox());
   }, skip: PtySessionController.openSshExecutable == null);
 

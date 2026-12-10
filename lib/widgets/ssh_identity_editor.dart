@@ -26,6 +26,12 @@ class SshIdentityField extends StatelessWidget {
     label: 'SSH private key',
     child: OutlinedButton.icon(
       key: const Key('ssh-identity'),
+      style: OutlinedButton.styleFrom(
+        minimumSize: Size.zero,
+        padding: Theme.of(context).inputDecorationTheme.contentPadding,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: Theme.of(context).textTheme.bodyLarge,
+      ),
       icon: const Icon(Icons.key_outlined, size: 16),
       label: Text(switch (identity) {
         SshIdentity(path: final path?) => File(path).uri.pathSegments.last,

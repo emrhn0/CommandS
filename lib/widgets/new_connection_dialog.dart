@@ -83,7 +83,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
   bool _answerLoginYes = false;
   SshAlgorithms _sshAlgorithms = const SshAlgorithms.defaults();
   SshIdentity? _sshIdentity;
-  bool? _sshForwardAgent;
+  bool? _sshForwardAgent = false;
 
   /// The credential profile to log in with; null for this connection's own
   /// user name and password.
