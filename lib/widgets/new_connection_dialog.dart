@@ -11,7 +11,7 @@ import 'app_select.dart';
 import 'credential_profiles.dart';
 import 'device_icon.dart';
 import 'folder_picker.dart';
-import 'ssh_algorithms_dialog.dart';
+import 'ssh_settings_dialog.dart';
 import 'ssh_identity_editor.dart';
 import '../l10n/strings.dart';
 
@@ -379,9 +379,13 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
     fieldKey: const ValueKey('enable-password-field'),
   );
 
-  Future<void> _editSshAlgorithms() async {
-    final selection = await showSshAlgorithmsDialog(context, _sshAlgorithms);
-    if (mounted && selection != null) setState(() => _sshAlgorithms = selection);
+  Future<void> _editSshSettings() async {
+    final selection = await showSshSettingsDialog(context, _sshAlgorithms, forwardAgent: _sshForwardAgent);
+    if (!mounted || selection == null) return;
+    setState(() {
+      _sshAlgorithms = selection.algorithms;
+      _sshForwardAgent = selection.forwardAgent;
+    });
   }
 
   @override
@@ -483,35 +487,13 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
             ),
           ),
           if (!rdp) _deviceField(),
-          if (_protocol == ConnectionProtocol.ssh) ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: LabeledField(
-                  label: 'SSH algorithms',
-                  child: OutlinedButton.icon(
-                    key: const Key('ssh-algorithms'),
-                    onPressed: _editSshAlgorithms,
-                    icon: const Icon(Icons.tune, size: 16),
-                    label: Text(_sshAlgorithms.isDefault ? tr('SSH defaults') : tr('Custom')),
-                  ),
-                )),
-                const SizedBox(width: 10),
-                Expanded(child: LabeledField(label: 'SSH agent forwarding', child: AppSelect<bool?>(
-                  key: const Key('ssh-agent-forwarding'),
-                  value: _sshForwardAgent,
-                  items: [
-                    AppSelectItem(null, tr('OpenSSH defaults')),
-                    AppSelectItem(false, tr('Off')),
-                    AppSelectItem(true, tr('On')),
-                  ],
-                  onChanged: (value) => setState(() => _sshForwardAgent = value),
-                ))),
-              ],
+          if (_protocol == ConnectionProtocol.ssh)
+            OutlinedButton.icon(
+              key: const Key('ssh-settings'),
+              onPressed: _editSshSettings,
+              icon: const Icon(Icons.tune, size: 16),
+              label: Text(tr('SSH settings')),
             ),
-            if (_sshForwardAgent == true)
-              Text(tr('This host can use your local agent while connected.'), style: Theme.of(context).textTheme.bodySmall),
-          ],
           if (!serial) ...[
           const _Section('Credentials'),
           _profileField(app),

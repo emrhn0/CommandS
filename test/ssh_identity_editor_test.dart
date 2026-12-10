@@ -82,8 +82,6 @@ void main() {
         'fixture passphrase',
       );
       await tap(find.byKey(const Key('ssh-key-save')));
-      await tap(find.byKey(const Key('ssh-agent-forwarding')));
-      await tap(find.text('On'));
       await tap(find.text('Save'));
       final saved = app.connections.single;
       expect(saved.sshIdentity?.path, '/fixtures/test identity');
@@ -91,7 +89,6 @@ void main() {
         await SshKeyVault.unlockPassphrase(saved.sshIdentity!),
         'fixture passphrase',
       );
-      expect(saved.sshForwardAgent, isTrue);
 
       await tap(find.text('Add profile'));
       await tester.enterText(

@@ -364,6 +364,7 @@ const german = <String, String>{
       '{n} Bereiche enthalten Schnellverbindungen, die nicht gespeichert sind und nicht erneut geöffnet werden können; sie werden leer gespeichert.',
   'Custom': 'Benutzerdefiniert',
   'SSH algorithms': 'SSH-Algorithmen',
+  'SSH settings': 'SSH-Einstellungen',
   'SSH defaults': 'SSH-Standardeinstellungen',
   'Ciphers': 'Verschlüsselung',
   'Host keys': 'Hostschlüssel',

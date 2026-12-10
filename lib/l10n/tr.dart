@@ -360,6 +360,7 @@ const turkish = <String, String>{
   '{n} panes hold quick connections, which are not saved and cannot be reopened, so they are saved empty.': '{n} panelde hızlı bağlantı var; hızlı bağlantılar kayıtlı olmadığından yeniden açılamaz, bu paneller boş kaydedilir.',
   'Custom': 'Özel',
   'SSH algorithms': 'SSH algoritmaları',
+  'SSH settings': 'SSH ayarları',
   'SSH defaults': 'SSH varsayılanları',
   'Ciphers': 'Şifreleme',
   'Host keys': 'Sunucu anahtarı',

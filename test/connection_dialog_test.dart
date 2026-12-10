@@ -53,7 +53,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   }, skip: !Platform.isWindows);
 
-  testWidgets('SSH algorithm selection saves, reloads and resets from the connection editor', (tester) async {
+  testWidgets('SSH settings group algorithms and forwarding and support cancel, save and reset', (tester) async {
     final ssh = PtySessionController.openSshExecutable;
     tester.view.physicalSize = const Size(1000, 900);
     tester.view.devicePixelRatio = 1;
@@ -77,12 +77,16 @@ void main() {
     ));
     Future<void> tap(Finder finder) async {
       await tester.ensureVisible(finder);
+      await tester.pump();
       await tester.tap(finder);
       await tester.pumpAndSettle();
     }
-    final settings = find.byKey(const Key('ssh-algorithms'));
-    Future<void> openAlgorithms() async {
+    final settings = find.byKey(const Key('ssh-settings'));
+    final forwarding = find.byKey(const Key('ssh-agent-forwarding'));
+    Set<bool?> selectedForwarding() => tester.widget<SegmentedButton<bool?>>(forwarding).selected;
+    Future<void> openSettings() async {
       await tester.ensureVisible(settings);
+      await tester.pump();
       await tester.tap(settings);
       await tester.runAsync(() async {
         await tester.pump();
@@ -93,31 +97,47 @@ void main() {
     final apply = find.text('Apply');
     final save = find.widgetWithText(OutlinedButton, 'Save');
     await tap(find.text('open'));
-    await openAlgorithms();
+    expect(forwarding, findsNothing);
+    await openSettings();
+    await tap(find.text('On'));
+    await tap(find.text('Cancel').last);
+    await openSettings();
+    expect(selectedForwarding(), {null});
+    await tap(find.text('On'));
     await tap(find.text('aes128-ctr'));
     await tap(find.text('MAC'));
     final mac = find.text('hmac-sha2-256');
-    await tester.scrollUntilVisible(mac, 140, scrollable: find.descendant(
-      of: find.byType(ListView), matching: find.byType(Scrollable),
-    ));
+    await tester.scrollUntilVisible(
+      mac,
+      140,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('ssh-settings-scroll')),
+        matching: find.byWidgetPredicate((widget) => widget is Scrollable && widget.axisDirection == AxisDirection.down),
+      ),
+    );
     await tap(mac);
     await tap(apply);
-    expect(find.text('Custom'), findsOneWidget);
+    expect(forwarding, findsNothing);
     await tap(save);
     final storage = StorageService();
-    final saved = (await storage.loadConnections()).single.sshAlgorithms;
-    expect(saved[SshAlgorithmKind.cipher], ['aes128-ctr']);
-    expect(saved[SshAlgorithmKind.mac], ['hmac-sha2-256']);
-    expect(saved[SshAlgorithmKind.kex], isEmpty);
+    final saved = (await storage.loadConnections()).single;
+    expect(saved.sshForwardAgent, isTrue);
+    expect(saved.sshAlgorithms[SshAlgorithmKind.cipher], ['aes128-ctr']);
+    expect(saved.sshAlgorithms[SshAlgorithmKind.mac], ['hmac-sha2-256']);
+    expect(saved.sshAlgorithms[SshAlgorithmKind.kex], isEmpty);
     await tap(find.text('open'));
-    await openAlgorithms();
+    await openSettings();
+    expect(selectedForwarding(), {true});
     expect(tester.widget<CheckboxListTile>(
       find.widgetWithText(CheckboxListTile, 'aes128-ctr'),
     ).value, isTrue);
     await tap(find.text('Reset to default'));
+    expect(selectedForwarding(), {null});
     await tap(apply);
     await tap(save);
-    expect((await storage.loadConnections()).single.sshAlgorithms.isDefault, isTrue);
+    final reset = (await storage.loadConnections()).single;
+    expect(reset.sshAlgorithms.isDefault, isTrue);
+    expect(reset.sshForwardAgent, isNull);
     await tester.pumpWidget(const SizedBox());
   }, skip: PtySessionController.openSshExecutable == null);
 
