@@ -182,4 +182,30 @@ void main() {
       expect(out.deletions, ['connection:b']);
     });
   });
+
+  group('order', () {
+    SyncData ordered(List<String> folders, {int ranked = 0}) => SyncData(
+        folders: [], connections: [], profiles: [], layouts: [], folderOrder: folders, folderRanked: ranked);
+
+    test('when two orders meet, the one arranged by hand is the base, the rest follows in its order', () {
+      final local = ordered(['x', 'y', 'c'], ranked: 3);
+      final remote = _remote(ordered(['c', 'd'], ranked: 0));
+      final result = SyncMerge.incoming(local, remote, {}, firstMerge: true);
+      expect(result.data.folderOrder, ['x', 'y', 'c', 'd']);
+    });
+
+    test('an order changed only elsewhere is taken as it is', () {
+      final before = ordered(['a', 'b'], ranked: 2);
+      final prints = _prints(before);
+      final result = SyncMerge.incoming(before, _remote(ordered(['b', 'a'], ranked: 2)), prints);
+      expect(result.data.folderOrder, ['b', 'a']);
+    });
+
+    test('an order nobody changed is left alone', () {
+      final before = ordered(['a', 'b'], ranked: 2);
+      final result = SyncMerge.incoming(before, _remote(before), _prints(before));
+      expect(result.data.folderOrder, ['a', 'b']);
+      expect(result.fingerprints, _prints(before));
+    });
+  });
 }

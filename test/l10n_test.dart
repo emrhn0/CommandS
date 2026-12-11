@@ -166,4 +166,14 @@ void main() {
     expect(find.byTooltip('Hız'), findsOneWidget);
     expect(find.text('0 bağlantı'), findsOneWidget);
   });
+
+  test('capitals follow the language: Turkish i is İ', () {
+    final was = currentLanguage;
+    addTearDown(() => currentLanguage = was);
+    currentLanguage = AppLanguage.tr;
+    expect(upper('Gizlilik'), 'GİZLİLİK');
+    expect(upper('Kapalı'), 'KAPALI');
+    currentLanguage = AppLanguage.en;
+    expect(upper('Privacy'), 'PRIVACY');
+  });
 }

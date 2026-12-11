@@ -338,7 +338,7 @@ void main() {
     expect(app.sync!.status, SyncStatus.upToDate);
     expect(app.connections.single.password, 'example-old-pass');
     expect(app.folders.single.name, 'CUSTOMER-A');
-    expect(server.rows.keys.toSet(), {'folder:f1', 'connection:c1'});
+    expect(server.rows.keys.toSet(), {'folder:f1', 'connection:c1', 'order:folders', 'order:connections'});
     expect(server.secrets['connection:c1'], {'password': 'example-old-pass'});
 
     // A change made in the app is sent on its own.
@@ -349,5 +349,72 @@ void main() {
     final reloaded = AppState(syncBackend: FakeBackend(server));
     await reloaded.ready;
     expect(reloaded.folders.single.name, 'CUSTOMER-A');
+  });
+
+  test('the tree order follows the account: a moved folder moves on the other computer too', () async {
+    final server = FakeServer();
+    ConnectionFolder folder(String id) => ConnectionFolder(id: id, name: 'CUSTOMER-$id');
+    SyncData withOrder(SyncData d, List<String> folders, List<String> connections, {int ranked = 0}) => SyncData(
+          folders: d.folders,
+          connections: d.connections,
+          profiles: d.profiles,
+          layouts: d.layouts,
+          folderOrder: folders,
+          connectionOrder: connections,
+          folderRanked: ranked,
+          connectionRanked: ranked,
+        );
+
+    // Arranged by hand on the first computer.
+    final a = Device(server,
+        data: withOrder(_data(folders: [folder('a'), folder('b')], connections: [_conn('1'), _conn('2')]), ['b', 'a'],
+            ['2', '1'], ranked: 2));
+    await a.sync.start();
+
+    // The second has a folder and a connection of its own, in name order.
+    final b = Device(server,
+        data: withOrder(_data(folders: [folder('c')], connections: [_conn('3')]), ['c'], ['3']));
+    await b.sync.start();
+    expect(b.data.folderOrder, ['b', 'a', 'c']);
+    expect(b.data.connectionOrder, ['2', '1', '3']);
+
+    // The first computer takes the extras at the end, its own order kept.
+    await a.sync.sync();
+    expect(a.data.folderOrder, ['b', 'a', 'c']);
+
+    // A folder dragged above another on one computer moves on the other.
+    a.data = withOrder(a.data, ['a', 'b', 'c'], a.data.connectionOrder!, ranked: 3);
+    await a.sync.sync();
+    await b.sync.sync();
+    expect(b.data.folderOrder, ['a', 'b', 'c']);
+    expect(b.data.folders.length, 3);
+  });
+
+  test('dragging a folder in the app sends the new order, and an order from elsewhere is shown', () async {
+    SharedPreferences.setMockInitialValues({
+      'commands.folders': jsonEncode([
+        ConnectionFolder(id: 'f1', name: 'CUSTOMER-A').toJson(),
+        ConnectionFolder(id: 'f2', name: 'CUSTOMER-B').toJson(),
+      ]),
+    });
+    final server = FakeServer();
+    final app = AppState(syncBackend: FakeBackend(server));
+    await app.ready;
+    await app.sync!.signIn();
+    List<Object?> sent() => (jsonDecode(server.rows['order:folders']!.payload) as Map)['ids'] as List;
+    expect(sent(), ['f1', 'f2']);
+
+    await app.placeFolders(['f2'], null, before: 'f1');
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(sent(), ['f2', 'f1']);
+
+    // Another computer puts them back.
+    final other = FakeBackend(server);
+    final row = server.rows['order:folders']!;
+    await other.push([
+      RemoteRow(kind: row.kind, id: row.id, payload: jsonEncode({'ids': ['f1', 'f2'], 'ranked': 2}), encrypted: false),
+    ]);
+    await app.sync!.sync();
+    expect([for (final f in app.sortFolders([...app.folders])) f.id], ['f1', 'f2']);
   });
 }

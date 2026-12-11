@@ -9,7 +9,11 @@ enum SyncKind {
   folder('folder'),
   connection('connection'),
   profile('profile'),
-  layout('layout');
+  layout('layout'),
+
+  /// The order of the tree: ids `folders` and `connections`, each `{ids, ranked}`.
+  /// Versions that do not know it skip it.
+  order('order');
 
   const SyncKind(this.code);
   final String code;
@@ -44,14 +48,33 @@ class SyncItem {
   String get key => '${kind.code}:$id';
 }
 
-/// The four stored lists, as one value.
+/// The four stored lists and the tree's order, as one value.
 class SyncData {
-  SyncData({required this.folders, required this.connections, required this.profiles, required this.layouts});
+  SyncData({
+    required this.folders,
+    required this.connections,
+    required this.profiles,
+    required this.layouts,
+    this.folderOrder,
+    this.connectionOrder,
+    this.folderRanked = 0,
+    this.connectionRanked = 0,
+  });
 
   final List<ConnectionFolder> folders;
   final List<SavedConnection> connections;
   final List<CredentialProfile> profiles;
   final List<SavedLayout> layouts;
+
+  /// Every folder and connection id in the order the tree shows them; null
+  /// where there is none to sync.
+  final List<String>? folderOrder;
+  final List<String>? connectionOrder;
+
+  /// How many of them the user placed by hand here; the side that arranged
+  /// more wins when two computers meet with orders of their own.
+  final int folderRanked;
+  final int connectionRanked;
 
   int get length => folders.length + connections.length + profiles.length + layouts.length;
 }
@@ -70,6 +93,10 @@ class SyncCodec {
         for (final c in data.connections) _connection(c),
         for (final p in data.profiles) _profile(p),
         for (final l in data.layouts) SyncItem(kind: SyncKind.layout, id: l.id, payload: l.toJson()),
+        if (data.folderOrder case final ids?)
+          SyncItem(kind: SyncKind.order, id: 'folders', payload: {'ids': ids, 'ranked': data.folderRanked}),
+        if (data.connectionOrder case final ids?)
+          SyncItem(kind: SyncKind.order, id: 'connections', payload: {'ids': ids, 'ranked': data.connectionRanked}),
       ];
 
   static SyncItem _connection(SavedConnection c) {
@@ -130,6 +157,8 @@ class SyncCodec {
         p.password = item.secrets['password'] ?? old?.password ?? '';
         p.sshIdentity = old?.sshIdentity;
         return p;
+      case SyncKind.order:
+        return [for (final id in item.payload['ids'] as List? ?? const []) '$id'];
     }
   }
 }
@@ -187,11 +216,13 @@ class SyncMerge {
     final connections = {for (final c in local.connections) c.id: c};
     final profiles = {for (final p in local.profiles) p.id: p};
     final layouts = {for (final l in local.layouts) l.id: l};
+    final orders = <String, List<String>>{};
     Map<String, Object> table(SyncKind k) => switch (k) {
           SyncKind.folder => folders,
           SyncKind.connection => connections,
           SyncKind.profile => profiles,
           SyncKind.layout => layouts,
+          SyncKind.order => orders,
         };
 
     if (firstMerge) {
@@ -213,6 +244,11 @@ class SyncMerge {
       // own change coming back): nothing new, and an item removed here since
       // stays removed.
       if (synced[r.key] == SyncCodec.fingerprint(r)) continue;
+      if (r.kind == SyncKind.order) {
+        orders[r.id] = _mergeOrder(r, here, changedHere || firstMerge, neverSynced: synced[r.key] == null);
+        fingerprints[r.key] = SyncCodec.fingerprint(r);
+        continue;
+      }
       if (firstMerge && here != null) continue; // same id: the local copy wins and is sent
       if (changedHere) continue; // edited here since the last sync: sent again, wins
       t[r.id] = SyncCodec.decode(r, t[r.id]);
@@ -254,17 +290,41 @@ class SyncMerge {
       l.connectionIds = [for (final id in l.connectionIds) map(id)];
     }
 
+    List<String>? order(String id) {
+      final ids = orders[id] ?? (id == 'folders' ? local.folderOrder : local.connectionOrder);
+      return ids == null ? null : {for (final i in ids) map(i)!}.toList();
+    }
+
     return Incoming(
       data: SyncData(
         folders: folders.values.cast<ConnectionFolder>().toList(),
         connections: connections.values.cast<SavedConnection>().toList(),
         profiles: profiles.values.cast<CredentialProfile>().toList(),
         layouts: layouts.values.cast<SavedLayout>().toList(),
+        folderOrder: order('folders'),
+        connectionOrder: order('connections'),
+        folderRanked: local.folderRanked,
+        connectionRanked: local.connectionRanked,
       ),
       fingerprints: fingerprints,
       removed: removed,
       idMap: idMap,
     );
+  }
+
+  /// The server's order [r] against this computer's [here]. Untouched here, the
+  /// server's order is taken. When both changed it, one is the base and
+  /// what only the other has follows, in its own order: the server's, or on
+  /// the first meeting of two orders ([neverSynced]) the one arranged by hand
+  /// more. Nothing is lost either way, and ids that are gone are harmless.
+  static List<String> _mergeOrder(SyncItem r, SyncItem? here, bool conflict, {required bool neverSynced}) {
+    List<String> ids(SyncItem? i) => [for (final id in i?.payload['ids'] as List? ?? const []) '$id'];
+    int ranked(SyncItem? i) => (i?.payload['ranked'] as num?)?.toInt() ?? 0;
+    final remote = ids(r), local = ids(here);
+    var base = remote, other = local;
+    if (conflict && neverSynced && ranked(here) > ranked(r)) (base, other) = (local, remote);
+    final seen = base.toSet();
+    return [...base, ...other.where(seen.add)];
   }
 
   /// Finds local items that are the same as a server item under another id:
@@ -321,6 +381,7 @@ class SyncMerge {
           remoteLayout.putIfAbsent(
               '${norm(r.payload['name'])}|${folderPathRemote(r.payload['folderId'] as String?)}', () => r.id);
         case SyncKind.folder:
+        case SyncKind.order:
           break;
       }
     }

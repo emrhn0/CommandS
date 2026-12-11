@@ -216,6 +216,28 @@ class _HomeScreenState extends State<HomeScreen> {
                   width: width,
                   child: Column(
                     children: [
+                      // The account panel takes the connections' place, header and all.
+                      if (context.watch<AppState>().accountPanelOpen) ...[
+                        Container(
+                          height: 32,
+                          padding: const EdgeInsets.only(left: 8, right: 4),
+                          decoration: BoxDecoration(
+                            border: Border(bottom: BorderSide(color: Theme.of(context).dividerColor)),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(child: _SidebarCaption(tr('Account'))),
+                              _HeaderIcon(
+                                key: const Key('account-panel-close'),
+                                icon: Icons.close,
+                                tooltip: tr('Close'),
+                                onTap: () => context.read<AppState>().setAccountPanelOpen(false),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Expanded(child: SingleChildScrollView(child: AccountCard())),
+                      ] else ...[
                       Container(
                         height: 32,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -250,6 +272,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const Expanded(child: ConnectionTree()),
                       const QuickConnectBar(),
+                      ],
                       // Hiding the panel and Settings sit at its foot, out
                       // of the title bar.
                       Container(
@@ -439,7 +462,7 @@ class _SidebarCaption extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(left: 2),
       child: Text(
-        text.toUpperCase(),
+        upper(text),
         key: const Key('sidebar-caption'),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
@@ -519,7 +542,7 @@ class _CollapsedSidebarRail extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          const SizedBox(height: 30, child: Center(child: AccountButton())),
+          SizedBox(height: 30, child: Center(child: AccountButton(inRail: true, canExpand: canExpand))),
           SizedBox(
             height: 30,
             child: Align(

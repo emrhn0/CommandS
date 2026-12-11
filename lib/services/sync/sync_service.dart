@@ -127,6 +127,9 @@ class SyncService extends ChangeNotifier {
   bool get signedIn => backend.userId != null;
   String? get email => backend.email;
 
+  /// How this account signed in: `google` or `github`.
+  String? get provider => backend.provider;
+
   /// Deletions of more than this many items at once wait for the user.
   static const massDeleteLimit = 5;
 

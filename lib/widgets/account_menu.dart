@@ -14,9 +14,15 @@ import 'app_dialog.dart';
 import 'custom_title_bar.dart';
 
 /// The account button beside Settings at the foot of the sidebar: the user's initial once
-/// signed in, with a dot for what sync is doing. A click opens [AccountCard].
+/// signed in, with a dot for what sync is doing. A click shows [AccountCard] in the sidebar
+/// in place of the connections, and another click puts them back.
 class AccountButton extends StatelessWidget {
-  const AccountButton({super.key});
+  const AccountButton({super.key, this.inRail = false, this.canExpand = true});
+
+  /// On the collapsed rail; the sidebar opens with the card, unless the
+  /// window has no room for it ([canExpand]), when the card floats instead.
+  final bool inRail;
+  final bool canExpand;
 
   static Color? dotColor(SyncStatus status) => switch (status) {
         SyncStatus.upToDate => const Color(0xFF3FB950),
@@ -28,8 +34,10 @@ class AccountButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sync = context.watch<AppState>().sync;
+    final app = context.watch<AppState>();
+    final sync = app.sync;
     if (sync == null) return const SizedBox.shrink();
+    final open = app.accountPanelOpen && !inRail;
     return ListenableBuilder(
       listenable: sync,
       builder: (context, _) {
@@ -41,7 +49,13 @@ class AccountButton extends StatelessWidget {
           waitDuration: const Duration(milliseconds: 600),
           child: InkResponse(
             key: const Key('account-button'),
-            onTap: () => showAccountCard(context),
+            onTap: () {
+              if (inRail && !canExpand) {
+                showAccountCard(context);
+              } else {
+                app.setAccountPanelOpen(!app.accountPanelOpen || inRail);
+              }
+            },
             radius: 18,
             child: SizedBox(
               width: 30,
@@ -56,8 +70,10 @@ class AccountButton extends StatelessWidget {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: sync.signedIn ? scheme.primary.withValues(alpha: 0.18) : Colors.transparent,
-                        border: sync.signedIn ? null : Border.all(color: AppPalette.of(context).border),
+                        color: sync.signedIn ? scheme.primary.withValues(alpha: open ? 0.32 : 0.18) : Colors.transparent,
+                        border: sync.signedIn && !open
+                            ? null
+                            : Border.all(color: open ? scheme.primary : AppPalette.of(context).border),
                       ),
                       child: sync.signedIn && initial.isNotEmpty
                           ? Text(initial[0].toUpperCase(),
@@ -173,11 +189,7 @@ class _AccountCardState extends State<AccountCard> {
             ],
           ),
           actions: [
-            TextButton.icon(
-              onPressed: () => Clipboard.setData(ClipboardData(text: key.display)),
-              icon: const Icon(Icons.copy, size: 16),
-              label: Text(tr('Copy')),
-            ),
+            _CopyButton(text: key.display),
             ElevatedButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(tr('Done'))),
           ],
         ),
@@ -208,6 +220,36 @@ class _AccountCardState extends State<AccountCard> {
       ),
     );
     if (ok == true) await _run(sync.disableE2e);
+  }
+
+  static String? _providerName(String? provider) => switch (provider) {
+        'google' => 'Google',
+        'github' => 'GitHub',
+        _ => null,
+      };
+
+  Future<void> _signOut(SyncService sync) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AppDialog(
+        title: tr('Sign out?'),
+        icon: Icons.logout,
+        width: 440,
+        body: Text(
+          tr('Sync stops on this computer. Everything on this computer stays, and you can sign in again any time.'),
+          style: const TextStyle(fontSize: 13, height: 1.45),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(tr('Cancel'))),
+          ElevatedButton(
+            key: const Key('sync-sign-out-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(tr('Sign out')),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) await _run(sync.signOut);
   }
 
   Future<void> _deleteAccount(SyncService sync) async {
@@ -263,71 +305,124 @@ class _AccountCardState extends State<AccountCard> {
           tr('Your saved connections could not be read, so sync is paused. Restore a backup first.'),
       };
 
+  Widget _avatar(BuildContext context, String email, double size) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [scheme.primary, Color.lerp(scheme.primary, Colors.black, 0.35)!],
+        ),
+        boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.35), blurRadius: 18, spreadRadius: -4)],
+      ),
+      child: Text(email.isEmpty ? '?' : email[0].toUpperCase(),
+          style: TextStyle(fontSize: size * 0.42, fontWeight: FontWeight.w700, color: Colors.white)),
+    );
+  }
+
+  /// Avatar, address, how it signed in and what sync is doing, centred like a profile.
   Widget _header(BuildContext context, SyncService sync) {
     final palette = AppPalette.of(context);
-    final scheme = Theme.of(context).colorScheme;
     final email = sync.email ?? '';
-    return Row(
+    final name = _providerName(sync.provider);
+    return Column(
       children: [
-        Container(
-          width: 36,
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.primary.withValues(alpha: 0.18)),
-          child: Text(email.isEmpty ? '?' : email[0].toUpperCase(),
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: scheme.primary)),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(email, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-              const SizedBox(height: 2),
-              Row(children: [
-                if (AccountButton.dotColor(sync.status) case final c?) ...[
-                  Container(width: 7, height: 7, decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
-                  const SizedBox(width: 6),
-                ],
-                Flexible(
-                  child: Text(
-                    sync.status == SyncStatus.confirmDeletes ? tr('Waiting for you') : _statusText(sync),
-                    key: const Key('sync-status'),
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: palette.textDim),
-                  ),
+        _avatar(context, email, 56),
+        const SizedBox(height: 12),
+        Text(email,
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        if (name != null) ...[
+          const SizedBox(height: 8),
+          Container(
+            key: const Key('sync-provider'),
+            padding: const EdgeInsets.fromLTRB(4, 3, 10, 3),
+            decoration: BoxDecoration(
+              color: palette.panelAlt,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: palette.border),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Container(
+                width: 16,
+                height: 16,
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: sync.provider == 'github' ? const Color(0xFF24292F) : Colors.white,
                 ),
-              ]),
-            ],
+                child: SvgPicture.string(sync.provider == 'github' ? _githubLogo : _googleLogo),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(tr('Signed in with {provider}', {'provider': name}),
+                    overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: palette.textDim)),
+              ),
+            ]),
           ),
-        ),
-        IconButton(
-          tooltip: tr('Sync now'),
-          visualDensity: VisualDensity.compact,
-          onPressed: _busy || sync.status == SyncStatus.syncing ? null : () => _run(sync.sync),
-          icon: const Icon(Icons.sync, size: 18),
-        ),
+        ],
       ],
     );
   }
 
   Widget _signedOut(BuildContext context, SyncService sync, TextStyle small) {
+    final scheme = Theme.of(context).colorScheme;
+    final palette = AppPalette.of(context);
+    Widget benefit(IconData icon, String text) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, size: 15, color: scheme.primary),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Text(text, style: TextStyle(fontSize: 12.5, height: 1.35, color: palette.text))),
+          ]),
+        );
     return Column(
       key: const Key('sync-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        const Center(child: AppMark(size: 40)),
-        const SizedBox(height: 14),
-        Text(tr('Your connections, everywhere'),
-            textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        Text(
-          tr('Sign in to keep your folders, connections and passwords the same on all your computers. '
-              'Everything on this computer stays, and backups keep being taken.'),
-          textAlign: TextAlign.center,
-          style: small,
+        const SizedBox(height: 16),
+        Center(
+          child: Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.28), blurRadius: 40, spreadRadius: 2)],
+            ),
+            child: const AppMark(size: 48),
+          ),
         ),
         const SizedBox(height: 18),
+        Text(tr('Your connections, everywhere'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, letterSpacing: -0.2)),
+        const SizedBox(height: 6),
+        Text(tr('Sign in to sync across your computers.'), textAlign: TextAlign.center, style: small),
+        const SizedBox(height: 20),
+        _Section(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Column(children: [
+              benefit(Icons.sync_rounded, tr('The same folders and connections on all your computers')),
+              benefit(Icons.lock_outline_rounded, tr('Passwords are always sent encrypted')),
+              benefit(Icons.history_rounded, tr('Everything here stays, and backups keep being taken')),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 20),
         _ProviderButton(
           key: const Key('sync-sign-in'),
           logo: _googleLogo,
@@ -348,7 +443,7 @@ class _AccountCardState extends State<AccountCard> {
           onPressed: sync.status == SyncStatus.signingIn ? null : () => sync.signIn(provider: 'github'),
         ),
         if (sync.status == SyncStatus.signingIn) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.6)),
             const SizedBox(width: 8),
@@ -356,11 +451,13 @@ class _AccountCardState extends State<AccountCard> {
           ]),
         ],
         if (sync.lastError != null && sync.status == SyncStatus.signedOut) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Text(tr('Sign-in did not finish. Try again.'),
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.error)),
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, color: scheme.error)),
         ],
+        const SizedBox(height: 16),
+        Text(tr('An account is optional. Without one, everything stays on this computer.'),
+            textAlign: TextAlign.center, style: small.copyWith(fontSize: 11.5)),
       ],
     );
   }
@@ -369,109 +466,213 @@ class _AccountCardState extends State<AccountCard> {
   Widget build(BuildContext context) {
     final sync = context.watch<AppState>().sync;
     final palette = AppPalette.of(context);
-    final small = TextStyle(fontSize: 12.5, color: palette.textDim, height: 1.45);
+    final small = TextStyle(fontSize: 12, color: palette.textDim, height: 1.45);
     if (sync == null) return const SizedBox.shrink();
     return ListenableBuilder(
       listenable: sync,
       builder: (context, _) {
         final body = !sync.signedIn ? _signedOut(context, sync, small) : _signedIn(context, sync, small);
-        return Padding(padding: const EdgeInsets.all(20), child: body);
+        return Padding(padding: const EdgeInsets.fromLTRB(14, 16, 14, 18), child: body);
       },
     );
   }
 
   Widget _signedIn(BuildContext context, SyncService sync, TextStyle small) {
     final palette = AppPalette.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final dot = AccountButton.dotColor(sync.status);
+    final statusText = sync.status == SyncStatus.confirmDeletes ? tr('Waiting for you') : _statusText(sync);
     return Column(
       key: const Key('sync-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        const SizedBox(height: 4),
         _header(context, sync),
-        if (sync.status == SyncStatus.confirmDeletes) ...[
-          const SizedBox(height: 14),
-          Text(
-            tr('Another computer deleted {count} items. Delete them here too? A backup is taken first.',
-                {'count': '${sync.pendingDeletes}'}),
-            key: const Key('sync-confirm-deletes'),
-            style: const TextStyle(fontSize: 13, height: 1.45),
+        const SizedBox(height: 20),
+        _SectionTitle(tr('Sync')),
+        _Section(children: [
+          _SectionRow(
+            leading: Icon(sync.status == SyncStatus.upToDate ? Icons.cloud_done_outlined : Icons.cloud_outlined, size: 17, color: dot ?? palette.textDim),
+            title: Text(statusText,
+                key: const Key('sync-status'),
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12.5)),
+            trailing: IconButton(
+              tooltip: tr('Sync now'),
+              visualDensity: VisualDensity.compact,
+              onPressed: _busy || sync.status == SyncStatus.syncing ? null : () => _run(sync.sync),
+              icon: const Icon(Icons.sync, size: 17),
+            ),
           ),
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(
-              child: OutlinedButton(
-                onPressed: _busy ? null : () => _run(() => sync.sync(allowDeletes: true)),
-                child: Text(tr('Delete them here too')),
+          if (sync.status == SyncStatus.confirmDeletes)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(
+                  tr('Another computer deleted {count} items. Delete them here too? A backup is taken first.',
+                      {'count': '${sync.pendingDeletes}'}),
+                  key: const Key('sync-confirm-deletes'),
+                  style: const TextStyle(fontSize: 12.5, height: 1.45),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: _busy ? null : () => _run(() => sync.sync(allowDeletes: true)),
+                  child: Text(tr('Delete them here too')),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(onPressed: _busy ? null : () => _run(sync.keepDeleted), child: Text(tr('Keep them'))),
+              ]),
+            ),
+          if (sync.status == SyncStatus.needsKey)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                TextField(
+                  key: const Key('sync-key-field'),
+                  controller: _keyField,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
+                  decoration: InputDecoration(isDense: true, hintText: 'XXXX-XXXX-XXXX-...', errorText: _keyError),
+                  onSubmitted: (_) => _enterKey(sync),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(onPressed: _busy ? null : () => _enterKey(sync), child: Text(tr('Open'))),
+              ]),
+            ),
+        ]),
+        const SizedBox(height: 18),
+        _SectionTitle(tr('Privacy')),
+        _Section(children: [
+          _SectionRow(
+            key: const Key('sync-e2e'),
+            leading: Icon(sync.e2e ? Icons.lock_rounded : Icons.lock_open_rounded,
+                size: 17, color: sync.e2e ? scheme.primary : palette.textDim),
+            title: Text(tr('End-to-end encryption'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+            subtitle: Text(
+              sync.e2e
+                  ? tr('Only your computers can read your data, with your sync key.')
+                  : tr('Passwords are stored encrypted on the server. For full privacy, turn on end-to-end encryption.'),
+              style: small.copyWith(fontSize: 11.5),
+            ),
+            trailing: Transform.scale(
+              scale: 0.8,
+              child: Switch(
+                value: sync.e2e,
+                onChanged: _busy || sync.status == SyncStatus.needsKey ? null : (on) => _toggleE2e(sync, on),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: FilledButton(onPressed: _busy ? null : () => _run(sync.keepDeleted), child: Text(tr('Keep them'))),
-            ),
-          ]),
-        ],
-        if (sync.status == SyncStatus.needsKey) ...[
-          const SizedBox(height: 14),
-          TextField(
-            key: const Key('sync-key-field'),
-            controller: _keyField,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-            decoration: InputDecoration(isDense: true, hintText: 'XXXX-XXXX-XXXX-...', errorText: _keyError),
-            onSubmitted: (_) => _enterKey(sync),
+            onTap: _busy || sync.status == SyncStatus.needsKey ? null : () => _toggleE2e(sync, !sync.e2e),
           ),
-          const SizedBox(height: 8),
-          FilledButton(onPressed: _busy ? null : () => _enterKey(sync), child: Text(tr('Open'))),
-        ],
-        const SizedBox(height: 14),
-        Divider(height: 1, color: palette.border),
-        const SizedBox(height: 4),
-        SwitchListTile(
-          key: const Key('sync-e2e'),
-          contentPadding: EdgeInsets.zero,
-          title: Text(tr('End-to-end encryption'), style: const TextStyle(fontSize: 13)),
-          subtitle: Text(
-            sync.e2e
-                ? tr('Only your computers can read your data, with your sync key.')
-                : tr('Passwords are stored encrypted on the server. For full privacy, turn on end-to-end encryption.'),
-            style: small,
-          ),
-          value: sync.e2e,
-          onChanged: _busy || sync.status == SyncStatus.needsKey ? null : (on) => _toggleE2e(sync, on),
-        ),
-        if (sync.e2e && sync.status != SyncStatus.needsKey)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
+          if (sync.e2e && sync.status != SyncStatus.needsKey)
+            _SectionRow(
               key: const Key('sync-show-key'),
-              onPressed: () => _showKey(sync),
-              icon: const Icon(Icons.key_outlined, size: 16),
-              label: Text(tr('Show sync key')),
+              leading: Icon(Icons.key_outlined, size: 17, color: palette.textDim),
+              title: Text(tr('Show sync key'), style: const TextStyle(fontSize: 12.5)),
+              trailing: Icon(Icons.chevron_right_rounded, size: 18, color: palette.textDim),
+              onTap: () => _showKey(sync),
             ),
-          ),
-        const SizedBox(height: 4),
-        Divider(height: 1, color: palette.border),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(child: Text(tr('Signing out stops sync. Everything on this computer stays.'), style: small)),
-          const SizedBox(width: 8),
-          TextButton(
-            key: const Key('sync-sign-out'),
-            onPressed: _busy ? null : () => _run(sync.signOut),
-            child: Text(tr('Sign out')),
-          ),
         ]),
-        Align(
-          alignment: Alignment.centerRight,
+        const SizedBox(height: 22),
+        OutlinedButton.icon(
+          key: const Key('sync-sign-out'),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(38),
+            side: BorderSide(color: palette.border),
+            foregroundColor: palette.text,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          onPressed: _busy ? null : () => _signOut(sync),
+          icon: const Icon(Icons.logout_rounded, size: 16),
+          label: Text(tr('Sign out')),
+        ),
+        const SizedBox(height: 6),
+        Center(
           child: TextButton(
             key: const Key('sync-delete-account'),
-            style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            style: TextButton.styleFrom(foregroundColor: scheme.error.withValues(alpha: 0.85)),
             onPressed: _busy ? null : () => _deleteAccount(sync),
-            child: Text(tr('Delete account')),
+            child: Text(tr('Delete account'), style: const TextStyle(fontSize: 12)),
           ),
         ),
       ],
     );
   }
+}
+
+/// A small caption above a [_Section], like the sidebar's own.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 6),
+        child: Text(upper(text),
+            style: TextStyle(fontSize: 10.5, letterSpacing: 0.7, color: AppPalette.of(context).textDim)),
+      );
+}
+
+/// Rows grouped on one rounded surface, split by hairlines.
+class _Section extends StatelessWidget {
+  const _Section({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: palette.panel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) Divider(height: 1, thickness: 1, color: palette.border),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionRow extends StatelessWidget {
+  const _SectionRow({super.key, required this.leading, required this.title, this.subtitle, this.trailing, this.onTap});
+
+  final Widget leading;
+  final Widget title;
+  final Widget? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(12, 10, trailing == null ? 12 : 4, 10),
+          child: Row(
+            crossAxisAlignment: subtitle == null ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+            children: [
+              Padding(padding: EdgeInsets.only(top: subtitle == null ? 0 : 1), child: leading),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  title,
+                  if (subtitle != null) ...[const SizedBox(height: 3), subtitle!],
+                ]),
+              ),
+              if (trailing != null) trailing!,
+            ],
+          ),
+        ),
+      );
 }
 
 // The providers' own marks, as their sign-in button guidelines ask.
@@ -523,9 +724,43 @@ class _ProviderButton extends StatelessWidget {
             children: [
               SvgPicture.string(logo, width: 18, height: 18),
               const SizedBox(width: 10),
-              Text(label, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: foreground)),
+              Flexible(
+                child: Text(label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: foreground)),
+              ),
             ],
           ),
         ),
+      );
+}
+
+/// Copies [text], then says so on the button for a moment.
+class _CopyButton extends StatefulWidget {
+  const _CopyButton({required this.text});
+
+  final String text;
+
+  @override
+  State<_CopyButton> createState() => _CopyButtonState();
+}
+
+class _CopyButtonState extends State<_CopyButton> {
+  bool _copied = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (mounted) setState(() => _copied = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+        key: const Key('sync-key-copy'),
+        onPressed: _copy,
+        icon: Icon(_copied ? Icons.check : Icons.copy, size: 16, color: _copied ? const Color(0xFF3FB950) : null),
+        label: Text(_copied ? tr('Copied') : tr('Copy')),
       );
 }

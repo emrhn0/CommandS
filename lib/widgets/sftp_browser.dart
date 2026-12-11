@@ -619,7 +619,7 @@ class _SftpBrowserState extends State<SftpBrowser> {
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
           child: Text(
-            tr('Transfers').toUpperCase(),
+            upper(tr('Transfers')),
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,

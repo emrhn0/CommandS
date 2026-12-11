@@ -122,6 +122,10 @@ class AppState extends ChangeNotifier {
             connections: connections,
             profiles: credentialProfiles,
             layouts: layouts,
+            folderOrder: [for (final f in sortFolders([...folders])) f.id],
+            connectionOrder: [for (final c in sortConnections([...connections])) c.id],
+            folderRanked: folderOrder.length,
+            connectionRanked: connectionOrder.length,
           ),
           apply: _applySynced,
           loadFailed: () => _storage.loadFailed,
@@ -147,6 +151,19 @@ class AppState extends ChangeNotifier {
     await _storage.saveConnections(connections);
     await _storage.saveProfiles(credentialProfiles);
     await _storage.saveLayouts(layouts);
+    final prefs = await SharedPreferences.getInstance();
+    // Written only when it changes what the tree shows, so folders never
+    // placed by hand keep following their names.
+    if (data.folderOrder case final order?
+        when !listEquals(order, [for (final f in sortFolders([...folders])) f.id])) {
+      folderOrder = order;
+      await prefs.setStringList(_kFolderOrder, order);
+    }
+    if (data.connectionOrder case final order?
+        when !listEquals(order, [for (final c in sortConnections([...connections])) c.id])) {
+      connectionOrder = order;
+      await prefs.setStringList(_kConnectionOrder, order);
+    }
     notifyListeners();
   }
 
@@ -1104,6 +1121,7 @@ class AppState extends ChangeNotifier {
     await _storage.saveLayouts(layouts);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_kFolderOrder, folderOrder);
+    sync?.localChanged();
     notifyListeners();
   }
 
@@ -1156,6 +1174,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_kConnectionOrder, connectionOrder);
+    sync?.localChanged();
     if (changedFolder) await _storage.saveConnections(connections);
   }
 
@@ -1193,6 +1212,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_kConnectionOrder, connectionOrder);
+    sync?.localChanged();
   }
 
   static int Function(SavedConnection, SavedConnection) _connectionComparator(
@@ -1293,6 +1313,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_kFolderOrder, folderOrder);
+    sync?.localChanged();
   }
 
   /// Sorts the folders [ids] by name, Turkish alphabet, among themselves:
@@ -1316,6 +1337,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_kFolderOrder, folderOrder);
+    sync?.localChanged();
   }
 
   /// The connections in [folderId] and its subfolders, in the order the
@@ -1440,7 +1462,9 @@ class AppState extends ChangeNotifier {
     await _storage.saveLayouts(layouts);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_kFolderOrder, folderOrder);
+    sync?.localChanged();
     await prefs.setStringList(_kConnectionOrder, connectionOrder);
+    sync?.localChanged();
     notifyListeners();
   }
 
@@ -1461,6 +1485,17 @@ class AppState extends ChangeNotifier {
 
   /// Whether the connections panel is shown. Kept across restarts.
   bool sidebarVisible = true;
+
+  /// The account panel, shown in the sidebar in place of the connections.
+  /// Not saved: the app always opens on the connections.
+  bool accountPanelOpen = false;
+
+  void setAccountPanelOpen(bool open) {
+    if (accountPanelOpen == open) return;
+    accountPanelOpen = open;
+    if (open && !sidebarVisible) setSidebarVisible(true);
+    notifyListeners();
+  }
 
   void setSidebarVisible(bool visible) {
     if (sidebarVisible == visible) return;

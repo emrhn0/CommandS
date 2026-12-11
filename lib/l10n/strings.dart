@@ -38,6 +38,11 @@ String tr(String english, [Map<String, Object?> args = const {}]) {
   return s;
 }
 
+/// [text] in capitals the way the current language writes them: Turkish
+/// dotted i becomes İ, not I ("Gizlilik" is "GİZLİLİK").
+String upper(String text) =>
+    (currentLanguage == AppLanguage.tr ? text.replaceAll('i', 'İ').replaceAll('ı', 'I') : text).toUpperCase();
+
 /// "1 connection" / "3 connections" -- English needs the plural, Turkish
 /// does not ("1 bağlantı" / "3 bağlantı").
 String trCount(int n, String one, String many) => tr(n == 1 ? one : many, {'n': n});
