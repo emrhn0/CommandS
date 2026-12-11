@@ -85,8 +85,7 @@ class StorageService {
   static const _kPasswordEnc = 'passwordEnc';
   static const _kEnablePasswordEnc = 'enablePasswordEnc';
 
-  PasswordVault? _vaultInstance;
-  PasswordVault get _vault => _vaultInstance ??= PasswordVault(PasswordVault.platformStore());
+  PasswordVault get _vault => PasswordVault.platformVault();
 
   /// Encrypted values that could not be opened (say the key cannot be read
   /// right now), by connection id. Saved back as they were, so a passing
@@ -116,7 +115,7 @@ class StorageService {
       final CredentialProfile profile;
       try {
         json = e as Map<String, dynamic>;
-        profile = CredentialProfile.fromJson(json);
+        profile = CredentialProfile.fromJson(json, includeSshSecrets: true);
       } catch (_) {
         loadFailed = true;
         return [];
@@ -140,7 +139,7 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     final encoded = <Map<String, dynamic>>[];
     for (final p in profiles) {
-      final json = p.toJson();
+      final json = p.toJson(includeSshSecrets: true);
       final password = json['password'] as String? ?? '';
       json['password'] = '';
       if (password.isNotEmpty) {
@@ -174,7 +173,7 @@ class StorageService {
       final SavedConnection connection;
       try {
         json = e as Map<String, dynamic>;
-        connection = SavedConnection.fromJson(json);
+        connection = SavedConnection.fromJson(json, includeSshSecrets: true);
       } catch (_) {
         loadFailed = true;
         return [];
@@ -227,7 +226,7 @@ class StorageService {
 
   Future<void> _saveConnections(List<SavedConnection> connections) async {
     if (loadFailed) return;
-    final entries = [for (final connection in connections) connection.toJson()];
+    final entries = [for (final connection in connections) connection.toJson(includeSshSecrets: true)];
     final prefs = await SharedPreferences.getInstance();
     final encoded = <Map<String, dynamic>>[];
     var migrated = true;

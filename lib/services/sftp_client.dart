@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_pty/flutter_pty.dart';
 
 import '../app_version.dart';
+import '../models/ssh_identity.dart';
+import 'ssh_identity_file.dart';
 import 'ssh_options.dart';
 
 class SftpEntry {
@@ -62,6 +64,7 @@ class OpenSshSftpClient implements SftpClient {
     required this.username,
     required this.password,
     this.sshOptions = const [],
+    this.sshIdentity,
     this.runner,
     this.directServer,
   });
@@ -71,6 +74,7 @@ class OpenSshSftpClient implements SftpClient {
   final String username;
   final String password;
   final List<String> sshOptions;
+  final SshIdentity? sshIdentity;
   final SftpCommandRunner? runner;
   @visibleForTesting
   final String? directServer;
@@ -348,6 +352,12 @@ class OpenSshSftpClient implements SftpClient {
     }
     final dir = await Directory.systemTemp.createTemp('commands_sftp_');
     try {
+      final identity = sshIdentity;
+      final ssh = Platform.isWindows
+          ? File.fromUri(File(sftp).parent.uri.resolve('ssh.exe')).path
+          : sftp == 'sftp' ? 'ssh' : '/usr/bin/ssh';
+      final identityFile = identity == null ? null : await prepareSshIdentity(identity, dir, ssh);
+      if (_disposed) throw const SftpException('SFTP client is closed');
       final env = Map<String, String>.from(Platform.environment);
       if (password.isNotEmpty) {
         final helper = await _writeAskpass(dir);
@@ -382,12 +392,11 @@ class OpenSshSftpClient implements SftpClient {
         '-o',
         'ServerAliveInterval=30',
         ...sshOptions,
-        if (password.isNotEmpty) ...[
-          '-o',
-          'PreferredAuthentications=keyboard-interactive,password',
-          '-o',
-          'NumberOfPasswordPrompts=3',
-        ],
+        ...sshAuthenticationOptions(
+          identityFile: identityFile,
+          hasPassword: password.isNotEmpty,
+          passwordPrompts: 3,
+        ),
         if (directServer != null) ...[
           '-D',
           directServer!,
@@ -504,24 +513,14 @@ class OpenSshSftpClient implements SftpClient {
     }
   }
 
-  Future<String> _writeAskpass(Directory dir) async {
-    if (Platform.isWindows) {
-      final ps1 = File('${dir.path}\\askpass.ps1');
-      await ps1.writeAsString(windowsAskpassPs1);
-      final cmd = File('${dir.path}\\askpass.cmd');
-      await cmd.writeAsString(windowsAskpassCmd);
-      return cmd.path;
-    }
-    final file = File('${dir.path}/askpass.sh');
-    await file.writeAsString(
+  Future<String> _writeAskpass(Directory dir) => writeSshAskpass(
+      dir,
+      unixScript:
       '#!/bin/sh\ncase "\$1" in\n'
       '  *"(yes/no)"*) printf yes ;;\n'
       '  *) printf %s "\$COMMANDS_SSH_PASSWORD" ;;\n'
       'esac\n',
-    );
-    await Process.run('/bin/chmod', ['700', file.path]);
-    return file.path;
-  }
+  );
 
   @override
   void dispose() {

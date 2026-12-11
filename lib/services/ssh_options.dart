@@ -75,6 +75,42 @@ const windowsAskpassCmd =
     '@powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass '
     '-File "%~dp0askpass.ps1"\r\n';
 
+Future<String> writeSshAskpass(
+  Directory dir, {
+  required String unixScript,
+  String windowsScript = windowsAskpassPs1,
+}) async {
+  if (Platform.isWindows) {
+    await File.fromUri(dir.uri.resolve('askpass.ps1')).writeAsString(windowsScript);
+    final cmd = File.fromUri(dir.uri.resolve('askpass.cmd'));
+    await cmd.writeAsString(windowsAskpassCmd);
+    return cmd.path;
+  }
+  final sh = File.fromUri(dir.uri.resolve('askpass.sh'));
+  await sh.writeAsString(unixScript);
+  final chmod = await Process.run('/bin/chmod', ['700', sh.path]);
+  if (chmod.exitCode != 0) throw const FileSystemException('Could not configure SSH askpass.');
+  return sh.path;
+}
+
+/// With an explicit key, offer it before falling back to keyboard-interactive
+/// and password authentication. Existing password-only connections skip keys.
+List<String> sshAuthenticationOptions({
+  String? identityFile,
+  bool? forwardAgent,
+  required bool hasPassword,
+  int passwordPrompts = 1,
+}) => [
+  if (identityFile != null) ...['-i', identityFile, '-o', 'IdentitiesOnly=yes'],
+  if (forwardAgent != null) forwardAgent ? '-A' : '-a',
+  if (hasPassword) ...[
+    '-o',
+    'PreferredAuthentications=${identityFile == null ? '' : 'publickey,'}keyboard-interactive,password',
+    '-o',
+    'NumberOfPasswordPrompts=$passwordPrompts',
+  ],
+];
+
 /// Terminal-only helper. The marker contains no password and lasts for one
 /// client process, including a fallback to another authentication method.
 const terminalAskpassSh = r'''#!/bin/sh

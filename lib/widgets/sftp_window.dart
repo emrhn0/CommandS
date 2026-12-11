@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../l10n/strings.dart';
+import '../models/ssh_identity.dart';
 import '../theme/app_theme.dart';
 import '../services/pty_session.dart';
 import '../services/sftp_client.dart';
@@ -30,6 +31,7 @@ class SftpWindowArguments {
     required this.password,
     required this.sshOptions,
     required this.dark,
+    this.sshIdentity,
     this.sessionId = '',
     this.language = 'en',
     this.transfers = const [],
@@ -49,6 +51,7 @@ class SftpWindowArguments {
   final String username;
   final String password;
   final List<String> sshOptions;
+  final SshIdentity? sshIdentity;
   final bool dark;
   final List<SftpTransfer> transfers;
 
@@ -60,6 +63,7 @@ class SftpWindowArguments {
     'username': username,
     'password': password,
     'sshOptions': sshOptions,
+    if (sshIdentity case final identity?) 'sshIdentity': identity.toJson(includeSecrets: true),
     'dark': dark,
     'sessionId': sessionId,
     'language': language,
@@ -80,6 +84,7 @@ class SftpWindowArguments {
         username: json['username'] as String,
         password: json['password'] as String? ?? '',
         sshOptions: [for (final o in json['sshOptions'] as List? ?? const []) '$o'],
+        sshIdentity: SshIdentity.fromJson(json['sshIdentity'], includeSecrets: true),
         dark: json['dark'] as bool? ?? false,
         sessionId: json['sessionId'] as String? ?? '',
         language: json['language'] as String? ?? 'en',
@@ -138,6 +143,7 @@ Future<void> openSftpWindow(PtySessionController session, {required bool dark}) 
         username: info.username,
         password: info.password,
         sshOptions: info.sshOptions,
+        sshIdentity: info.sshIdentity,
         dark: dark,
         sessionId: id,
         language: currentLanguage.name,
@@ -174,6 +180,7 @@ Future<void> runSftpWindow(SftpWindowArguments args) async {
         username: args.username,
         password: password ?? args.password,
         sshOptions: args.sshOptions,
+        sshIdentity: args.sshIdentity,
       ),
     ),
   );

@@ -5,6 +5,7 @@ import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../providers/app_state.dart';
 import 'app_dialog.dart';
+import 'ssh_identity_editor.dart';
 
 /// Creates a credential profile, or edits [existing], and saves it. Returns
 /// the saved profile, or null when cancelled.
@@ -27,6 +28,7 @@ class _ProfileDialogState extends State<_ProfileDialog> {
   late final _name = TextEditingController(text: widget.existing?.name ?? '');
   late final _username = TextEditingController(text: widget.existing?.username ?? '');
   late final _password = TextEditingController(text: widget.existing?.password ?? '');
+  late SshIdentity? _identity = widget.existing?.sshIdentity;
   bool _obscure = true;
   String? _error;
 
@@ -49,6 +51,7 @@ class _ProfileDialogState extends State<_ProfileDialog> {
       name: name,
       username: _username.text.trim(),
       password: _password.text,
+      sshIdentity: _identity,
     );
     await context.read<AppState>().upsertProfile(profile);
     if (mounted) Navigator.of(context).pop(profile);
@@ -102,6 +105,7 @@ class _ProfileDialogState extends State<_ProfileDialog> {
             tr('The password is encrypted on this computer, like a connection\'s.'),
             style: TextStyle(fontSize: 11.5, color: Theme.of(context).textTheme.bodySmall?.color),
           ),
+          SshIdentityField(identity: _identity, onChanged: (value) => setState(() => _identity = value)),
         ],
       ),
       actions: [
