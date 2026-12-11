@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:xterm/xterm.dart';
 
+import '../models/models.dart';
 import '../providers/app_state.dart';
 import '../services/mac_rdp_session.dart';
 import '../services/dead_keys.dart';
@@ -1961,7 +1962,14 @@ class _TerminalPaneState extends State<_TerminalPane> {
   @override
   void initState() {
     super.initState();
-    _clipboard = TerminalClipboard(terminal: widget.controller.terminal, controller: _terminalController);
+    _clipboard = TerminalClipboard(
+      terminal: widget.controller.terminal,
+      controller: _terminalController,
+      waitBetweenLines: () {
+        final c = widget.controller;
+        return c is PtySessionController && c.device == DeviceKind.paloalto ? c.outputSettled : null;
+      },
+    );
     _focusNode.addListener(() {
       if (!_focusNode.hasFocus || !mounted) return;
       final app = context.read<AppState>();

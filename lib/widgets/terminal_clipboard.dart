@@ -10,12 +10,18 @@ import 'package:xterm/xterm.dart';
 /// keys belong to the remote side (an interrupt, a literal next character,
 /// the start of the line).
 class TerminalClipboard {
-  TerminalClipboard({required this.terminal, required this.controller}) {
+  TerminalClipboard({required this.terminal, required this.controller, this.waitBetweenLines}) {
     controller.addListener(_onSelectionChanged);
   }
 
   final Terminal terminal;
   final TerminalController controller;
+
+  /// When it gives a wait, a paste of several lines is sent one line at a
+  /// time, each after that wait. PAN-OS takes in lines that arrive while a
+  /// command runs without showing them or their output.
+  final Future<void> Function()? Function()? waitBetweenLines;
+  bool _disposed = false;
 
   /// How long the selection has to stop changing before it is copied: it
   /// changes on every mouse move of a drag, and the clipboard only wants the
@@ -50,7 +56,18 @@ class TerminalClipboard {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final text = data?.text;
     if (text == null || text.isEmpty) return;
-    terminal.paste(text.replaceAll('\r\n', '\r').replaceAll('\n', '\r'));
+    await pasteText(text);
+  }
+
+  Future<void> pasteText(String text) async {
+    text = text.replaceAll('\r\n', '\r').replaceAll('\n', '\r');
+    final wait = waitBetweenLines?.call();
+    if (wait == null) return terminal.paste(text);
+    final lines = RegExp(r'[^\r]*\r|[^\r]+$').allMatches(text).map((m) => m[0]!).toList();
+    for (var i = 0; i < lines.length && !_disposed; i++) {
+      if (i > 0) await wait();
+      if (!_disposed) terminal.paste(lines[i]);
+    }
   }
 
   /// For [TerminalView.shortcuts]: none. xterm's defaults make Ctrl+V paste
@@ -78,6 +95,7 @@ class TerminalClipboard {
   }
 
   void dispose() {
+    _disposed = true;
     _debounce?.cancel();
     controller.removeListener(_onSelectionChanged);
   }

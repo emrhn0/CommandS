@@ -1853,7 +1853,9 @@ class AppState extends ChangeNotifier {
       onSessionEnded: addTimeToday,
     );
     if (controller is PtySessionController) {
-      controller.onDeviceDetected = (kind) => _deviceDetected(conn.id, kind);
+      controller
+        ..device = conn.device
+        ..onDeviceDetected = (kind) => _deviceDetected(conn.id, kind);
     }
     if (controller is PtySessionController && controller.isSsh) {
       controller.answerLoginQuestionYes = conn.answerLoginQuestionYes;

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:commands/models/models.dart';
 import 'package:commands/providers/app_state.dart';
 import 'package:commands/services/password_vault.dart';
+import 'package:commands/services/pty_session.dart';
 import 'package:commands/services/ssh_identity_file.dart';
 import 'package:commands/services/ssh_key_vault.dart';
 import 'package:commands/services/ssh_options.dart';
@@ -209,4 +210,14 @@ void main() {
     },
     skip: !File(keygen).existsSync(),
   );
+  test('the temporary key copy is removed while the session goes on', () async {
+    final scratch = Directory.systemTemp.createTempSync('commands-identity-');
+    addTearDown(() => scratch.deleteSync(recursive: true));
+    final key = File('${scratch.path}/identity/key')..createSync(recursive: true);
+    final launcher = File('${scratch.path}/connect.cmd')..writeAsStringSync('');
+    PtySessionController.scheduleIdentityRemoval(scratch, after: Duration.zero);
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(key.existsSync(), isFalse);
+    expect(launcher.existsSync(), isTrue);
+  });
 }

@@ -376,6 +376,29 @@ class PtySessionController with TerminalRecording {
   /// Linux result may be replaced by a later appliance banner.
   void Function(DeviceKind kind)? onDeviceDetected;
 
+  /// The device kind, as saved with the connection or detected since.
+  DeviceKind? device;
+
+  /// Completes once the device has answered and then gone quiet for
+  /// [quiet], or after [limit] whatever it does.
+  Future<void> outputSettled({
+    Duration quiet = const Duration(milliseconds: 300),
+    Duration limit = const Duration(seconds: 10),
+  }) {
+    final done = Completer<void>();
+    Timer? quietTimer;
+    final subscription = outputStream.listen((_) {
+      quietTimer?.cancel();
+      quietTimer = Timer(quiet, () { if (!done.isCompleted) done.complete(); });
+    }, onDone: () { if (!done.isCompleted) done.complete(); });
+    final limitTimer = Timer(limit, () { if (!done.isCompleted) done.complete(); });
+    return done.future.whenComplete(() {
+      quietTimer?.cancel();
+      limitTimer.cancel();
+      subscription.cancel();
+    });
+  }
+
   @visibleForTesting
   void debugWatchDevice(String text, {bool start = false, bool settled = false}) {
     if (start) _sniffStart();
@@ -419,6 +442,7 @@ class PtySessionController with TerminalRecording {
     if (found != null) {
       if (found.kind != _reportedKind) {
         _reportedKind = found.kind;
+        device = found.kind;
         onDeviceDetected?.call(found.kind);
       }
       // A guess from shared signs keeps listening for the maker's own name.
