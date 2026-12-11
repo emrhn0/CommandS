@@ -64,6 +64,9 @@ class SupabaseSyncBackend implements SyncBackend {
   @override
   String? get email => client.auth.currentUser?.email;
 
+  @override
+  String? get provider => client.auth.currentUser?.appMetadata['provider'] as String?;
+
   /// The session is kept encrypted with this computer's password key.
   Future<void> _saveSession(String? json) async {
     final prefs = await SharedPreferences.getInstance();
@@ -88,17 +91,19 @@ class SupabaseSyncBackend implements SyncBackend {
     _listen();
   }
 
-  /// Google sign-in in the system browser. The browser comes back to a port
+  /// Google or GitHub sign-in in the system browser. The browser comes back to a port
   /// on 127.0.0.1 that this app listens on for the one answer.
   @override
-  Future<void> signIn({bool again = false}) async {
+  Future<void> signIn({String provider = 'google', bool again = false}) async {
+    final github = provider == 'github';
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     try {
       final redirect = 'http://127.0.0.1:${server.port}/auth-callback';
       final auth = await client.auth.getOAuthSignInUrl(
-        provider: OAuthProvider.google,
+        provider: github ? OAuthProvider.github : OAuthProvider.google,
         redirectTo: redirect,
-        queryParams: again ? const {'prompt': 'select_account consent'} : null,
+        // GitHub has no way to force the account picker; Google does.
+        queryParams: again && !github ? const {'prompt': 'select_account consent'} : null,
       );
       if (!await launchUrl(Uri.parse(auth.url), mode: LaunchMode.externalApplication)) {
         throw StateError('The browser could not be opened');

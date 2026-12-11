@@ -43,11 +43,15 @@ abstract class SyncBackend {
   String? get userId;
   String? get email;
 
+  /// How the signed-in user signed in: `google` or `github`.
+  String? get provider;
+
   /// Signs back in with the session saved on this computer, if any.
   Future<void> restore();
-  /// With [again], the account is picked again in the browser: used to
-  /// confirm it is the owner before the account is deleted.
-  Future<void> signIn({bool again = false});
+  /// Sign-in with [provider] (`google` or `github`) in the browser. With
+  /// [again], the account is picked again: used to confirm it is the owner
+  /// before the account is deleted.
+  Future<void> signIn({String provider = 'google', bool again = false});
   Future<void> signOut();
 
   /// Deletes the account and everything synced with it on the server.
@@ -150,10 +154,10 @@ class SyncService extends ChangeNotifier {
     if (signedIn) await _signedIn();
   }
 
-  Future<void> signIn() async {
+  Future<void> signIn({String provider = 'google'}) async {
     _set(SyncStatus.signingIn);
     try {
-      await backend.signIn();
+      await backend.signIn(provider: provider);
     } catch (e) {
       _set(SyncStatus.signedOut, '$e');
       return;
@@ -362,7 +366,7 @@ class SyncService extends ChangeNotifier {
     final uid = backend.userId;
     if (uid == null) return false;
     try {
-      await backend.signIn(again: true);
+      await backend.signIn(provider: backend.provider ?? 'google', again: true);
     } catch (_) {
       return false;
     }

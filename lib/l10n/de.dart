@@ -771,8 +771,9 @@ const german = <String, String>{
   'Waiting for you': 'Wartet auf dich',
   'Your connections, everywhere': 'Deine Verbindungen, überall',
   'Delete your account?': 'Konto löschen?',
-  'Your account and everything synced with it are deleted from the server. Everything on this computer stays. Sign in with Google again to confirm.': 'Dein Konto und alles damit Synchronisierte werden vom Server gelöscht. Alles auf diesem Computer bleibt. Melde dich zur Bestätigung erneut mit Google an.',
+  'Your account and everything synced with it are deleted from the server. Everything on this computer stays. Sign in again to confirm.': 'Dein Konto und alles damit Synchronisierte werden vom Server gelöscht. Alles auf diesem Computer bleibt. Melde dich zur Bestätigung erneut an.',
   'Delete account': 'Konto löschen',
   'Your account was deleted. Everything on this computer stays.': 'Dein Konto wurde gelöscht. Alles auf diesem Computer bleibt.',
   'The account was not deleted. Sign in again with the same account.': 'Das Konto wurde nicht gelöscht. Melde dich erneut mit demselben Konto an.',
+  'Sign in with GitHub': 'Mit GitHub anmelden',
 };

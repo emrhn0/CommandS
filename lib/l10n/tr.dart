@@ -765,8 +765,9 @@ const turkish = <String, String>{
   'Waiting for you': 'Senin kararını bekliyor',
   'Your connections, everywhere': 'Bağlantıların her yerde',
   'Delete your account?': 'Hesabın silinsin mi?',
-  'Your account and everything synced with it are deleted from the server. Everything on this computer stays. Sign in with Google again to confirm.': 'Hesabın ve senkronlanan her şey sunucudan silinir. Bu bilgisayardaki her şey yerinde kalır. Onaylamak için Google ile yeniden giriş yap.',
+  'Your account and everything synced with it are deleted from the server. Everything on this computer stays. Sign in again to confirm.': 'Hesabın ve senkronlanan her şey sunucudan silinir. Bu bilgisayardaki her şey yerinde kalır. Onaylamak için yeniden giriş yap.',
   'Delete account': 'Hesabı sil',
   'Your account was deleted. Everything on this computer stays.': 'Hesabın silindi. Bu bilgisayardaki her şey yerinde kalır.',
   'The account was not deleted. Sign in again with the same account.': 'Hesap silinmedi. Aynı hesapla yeniden giriş yap.',
+  'Sign in with GitHub': 'GitHub ile giriş yap',
 };

@@ -33,7 +33,13 @@ class FakeBackend implements SyncBackend {
   @override
   Future<void> restore() async {}
   @override
-  Future<void> signIn({bool again = false}) async => signedInAs = reauthAs ?? 'user-1';
+  Future<void> signIn({String provider = 'google', bool again = false}) async {
+    signedInAs = reauthAs ?? 'user-1';
+    signedInWith = provider;
+  }
+  String signedInWith = 'google';
+  @override
+  String? get provider => signedInAs == null ? null : signedInWith;
   String? reauthAs;
   bool deleted = false;
   @override
@@ -304,6 +310,14 @@ void main() {
     expect(a.sync.status, SyncStatus.signedOut);
     expect(a.connectionIds, {'c1'});
     expect(a.data.connections.single.password, 'example-p1');
+  });
+
+  test('deleting the account signs in again the way the user signed in', () async {
+    final a = Device(FakeServer(), signedIn: false);
+    await a.sync.signIn(provider: 'github');
+    expect(a.backend.signedInWith, 'github');
+    expect(await a.sync.deleteAccount(), isTrue);
+    expect(a.backend.signedInWith, 'github');
   });
 
   test('an existing install keeps its saved connections and passwords when it signs in', () async {

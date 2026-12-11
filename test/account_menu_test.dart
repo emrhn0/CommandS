@@ -31,6 +31,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('sync-sign-in')), findsOneWidget);
     expect(find.text('Sign in with Google'), findsOneWidget);
+    expect(find.byKey(const Key('sync-sign-in-github')), findsOneWidget);
 
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const Key('sync-sign-in')));
