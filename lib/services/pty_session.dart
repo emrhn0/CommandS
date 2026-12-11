@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show min;
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -834,6 +835,7 @@ class PtySessionController with TerminalRecording {
   }
 
   Future<void> _launchOpenSsh(String ssh, int generation, Directory dir, String? identityFile) async {
+    File? diagnostics;
     final env = Map<String, String>.from(Platform.environment);
     env['TERM'] = 'xterm-256color';
 
@@ -873,12 +875,16 @@ class PtySessionController with TerminalRecording {
       // constant, a number, a validated algorithm name, or a validated host/user.
       // The identity path is expanded inside quotes from the environment.
       final launcher = File('${dir.path}\\connect.cmd');
+      // Native PTY exit and output arrive separately. If exit closes the
+      // output port early, the last OpenSSH warnings can be lost.
+      const logName = 'ssh-client.log';
+      diagnostics = File.fromUri(dir.uri.resolve(logName));
       await launcher.writeAsString(
         '@echo off\r\n'
         'setlocal DisableDelayedExpansion\r\n'
         // UTF-8 console, or non-ASCII banners and prompts come out mangled.
         'chcp 65001 >nul\r\n'
-        '"$ssh" ${args.map((a) => '"$a"').join(' ')}\r\n',
+        '"$ssh" -E "%~dp0$logName" ${args.map((a) => '"$a"').join(' ')}\r\n',
       );
       if (generation != _generation) return;
       _pty = Pty.start(
@@ -909,7 +915,22 @@ class PtySessionController with TerminalRecording {
     }
     _scratchDir = dir;
     if (_password.isNotEmpty) _passwordMarker = File.fromUri(dir.uri.resolve('password-sent'));
-    _attachPty(generation, cleanUpEarly: false);
+    _attachPty(generation, cleanUpEarly: false, diagnostics: diagnostics);
+    scheduleIdentityRemoval(dir);
+  }
+
+  /// A decrypted key copy is only read while OpenSSH authenticates: it must
+  /// not stay in the temp folder for the whole session.
+  @visibleForTesting
+  static void scheduleIdentityRemoval(Directory scratch, {Duration after = const Duration(minutes: 1)}) {
+    final identity = Directory.fromUri(scratch.uri.resolve('identity/'));
+    Future.delayed(after, () {
+      try {
+        if (identity.existsSync()) identity.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Removed with the rest of the scratch folder when the session ends.
+      }
+    });
   }
 
   // ---- plink (Windows without OpenSSH) ----
@@ -1058,8 +1079,11 @@ class PtySessionController with TerminalRecording {
     _flushTimer ??= Timer(_flushEvery, _flush);
   }
 
-  void _attachPty(int generation, {required bool cleanUpEarly}) =>
-      _attachClient(generation, _pty!.output, _pty!.exitCode, cleanUpEarly: cleanUpEarly);
+  void _attachPty(int generation, {required bool cleanUpEarly, File? diagnostics}) =>
+      _attachClient(
+        generation, _pty!.output, _pty!.exitCode,
+        cleanUpEarly: cleanUpEarly, waitForOutput: true, diagnostics: diagnostics,
+      );
 
   void _attachClient(
     int generation,
@@ -1067,6 +1091,7 @@ class PtySessionController with TerminalRecording {
     Future<int> exitCode, {
     required bool cleanUpEarly,
     bool waitForOutput = false,
+    File? diagnostics,
   }) {
     // Decoded as one stream: a UTF-8 character split across two reads (any
     // Turkish letter can be) used to come out as two replacement marks.
@@ -1099,7 +1124,7 @@ class PtySessionController with TerminalRecording {
         decoder.close();
         _flushTimer?.cancel();
         _flush();
-        _finishSession(code);
+        _finishSession(code, diagnostics: diagnostics);
         _cleanUpScratch();
       }),
     );
@@ -1114,12 +1139,39 @@ class PtySessionController with TerminalRecording {
     }
   }
 
-  void _finishSession(int code) {
+  static String _readSshDiagnostics(File? file) {
+    if (file == null) return '';
+    try {
+      final log = file.openSync();
+      try {
+        final length = log.lengthSync();
+        final count = min(length, 8192);
+        log.setPositionSync(length - count);
+        return utf8.decode(log.readSync(count), allowMalformed: true).trimRight();
+      } finally {
+        log.closeSync();
+      }
+    } on FileSystemException {
+      return '';
+    }
+  }
+
+  void _finishSession(int code, {File? diagnostics}) {
+    final clientText = _readSshDiagnostics(diagnostics);
+    if (clientText.isNotEmpty) {
+      final text = '\r\n${clientText.replaceAll(RegExp(r'\r?\n'), '\r\n')}\r\n';
+      terminal.write(text);
+      recordTerminalOutput(text);
+      if (!_outputController.isClosed) _outputController.add(text);
+      if (code != 0 && HostKeys.changedText.hasMatch(clientText)) hostKeyChanged.value = true;
+    }
     final marker = _passwordMarker;
     final repeated = marker != null &&
         File.fromUri(marker.parent.uri.resolve('password-repeated')).existsSync();
     final rejected = isSsh && _password.isNotEmpty && (repeated ||
-        code != 0 && sshLoginWasRejected(_sshLoginTail, user: _username, host: host));
+        code != 0 && sshLoginWasRejected(
+          clientText.isEmpty ? _sshLoginTail : clientText, user: _username, host: host,
+        ));
     if (rejected) lastError = sshLoginRejectedMessage;
     terminal.write(
       '\r\n[session ended, exit code $code -- right-click the tab and choose Reconnect]\r\n',
@@ -1132,7 +1184,7 @@ class PtySessionController with TerminalRecording {
   }
 
   @visibleForTesting
-  void debugFinishSession(int code) => _finishSession(code);
+  void debugFinishSession(int code, {File? diagnostics}) => _finishSession(code, diagnostics: diagnostics);
 
   void _stopProcess() {
     _generation++;
