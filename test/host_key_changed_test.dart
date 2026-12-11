@@ -14,6 +14,8 @@ const _warning = '@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\r\
     '@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\r\n'
     '@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\r\n'
     'IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!\r\n'
+    'The fingerprint for the ED25519 key sent by the remote host is\r\n'
+    'SHA256:example-test-fingerprint.\r\n'
     'Host key verification failed.\r\n';
 
 void main() {
@@ -65,7 +67,9 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       app = AppState();
       await tester.pump();
-      c = PtySessionController(host: '192.0.2.10', port: 22, username: 'user1', tabTitle: 'DEVICE-01');
+      c = PtySessionController(
+        host: '192.0.2.10', port: 22, username: 'user1', tabTitle: 'DEVICE-01', startImmediately: false,
+      );
       c.writeOverride = (_) {};
       app.tabs.add(OpenTab(id: 'a', controller: c));
       app.setActiveTab(0);
@@ -101,6 +105,33 @@ void main() {
       c.debugReceiveOutput('Welcome to DEVICE-01\r\nLast login: today\r\n');
       await tester.pump();
       expect(c.hostKeyChanged.value, isFalse);
+      await cleanUp(tester);
+    });
+
+    testWidgets('generic verification failure does not offer to forget a key', (tester) async {
+      await pumpSession(tester);
+      c.debugReceiveOutput('Host key verification failed.\r\n');
+      c.debugFinishSession(255);
+      await tester.pump();
+      expect(find.byKey(const Key('host-key-forget')), findsNothing);
+      await cleanUp(tester);
+    });
+
+    testWidgets('local OpenSSH diagnostics recover a warning truncated by the PTY', (tester) async {
+      await pumpSession(tester);
+      final dir = Directory.systemTemp.createTempSync('commands-host-diagnostics-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final log = File.fromUri(dir.uri.resolve('ssh.log'))..writeAsStringSync(_warning);
+      final output = <String>[];
+      final subscription = c.outputStream.listen(output.add);
+      addTearDown(subscription.cancel);
+      c.debugReceiveOutput(_warning.split('\r\n').first);
+      c.debugFinishSession(255, diagnostics: log);
+      await tester.pump();
+      expect(find.byKey(const Key('host-key-changed-bar')), findsOneWidget);
+      expect(find.byKey(const Key('host-key-forget')), findsOneWidget);
+      expect(output.join(), contains('SHA256:example-test-fingerprint'));
+      expect(runs, isEmpty);
       await cleanUp(tester);
     });
 

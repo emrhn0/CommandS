@@ -39,7 +39,7 @@ class HostKeys {
 
   /// Lines OpenSSH prints when the remembered key no longer matches.
   static final changedText = RegExp(
-    r'REMOTE HOST IDENTIFICATION HAS CHANGED|Host key verification failed',
+    r'REMOTE HOST IDENTIFICATION HAS CHANGED',
     caseSensitive: false,
   );
 
