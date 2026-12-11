@@ -67,8 +67,15 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
   VoidCallback? _onRelease;
   bool _draggedSincePress = false;
 
-  final _scroll = ScrollController();
+  late final _scroll = ScrollController()..addListener(_rememberTreeScroll);
   final _filteredScroll = ScrollController();
+
+  void _rememberTreeScroll() {
+    // Flutter normally saves at scroll end. The sidebar can close mid-scroll.
+    final position = _scroll.position;
+    final storageContext = position.context.storageContext;
+    PageStorage.maybeOf(storageContext)?.writeState(storageContext, position.pixels);
+  }
 
   /// Rows in the tree as last built, and whether a drag is over the empty
   /// space below them (the top-level drop area).
@@ -1025,6 +1032,7 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
                 : Theme.of(context).colorScheme.primary.withValues(alpha: 0.04),
           ),
           child: _scrollableRows(
+            storageKey: const PageStorageKey('sidebar-tree-scroll'),
             controller: _scroll,
             bottomPadding: 48,
             itemCount: rows.length,
@@ -1044,6 +1052,7 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
   }
 
   Widget _scrollableRows({
+    PageStorageKey<String>? storageKey,
     required ScrollController controller,
     required double bottomPadding,
     required int itemCount,
@@ -1052,6 +1061,7 @@ class _ConnectionTreeState extends State<ConnectionTree> with WidgetsBindingObse
     controller: controller,
     color: AppPalette.of(context).text,
     child: ListView.builder(
+      key: storageKey,
       controller: controller,
       padding: EdgeInsets.only(bottom: bottomPadding),
       itemExtent: kTreeRowHeight,
