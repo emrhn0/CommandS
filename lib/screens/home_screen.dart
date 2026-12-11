@@ -13,6 +13,7 @@ import '../services/pty_session.dart';
 import '../theme/app_mark.dart';
 import '../theme/app_theme.dart';
 
+import '../widgets/account_menu.dart';
 import '../widgets/connection_tree.dart';
 import '../widgets/command_palette.dart';
 import '../widgets/custom_title_bar.dart';
@@ -275,6 +276,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               tooltip: tr('Settings'),
                               onTap: () => showSettings(context),
                             ),
+                            const AccountButton(),
                           ],
                         ),
                       ),
@@ -517,6 +519,7 @@ class _CollapsedSidebarRail extends StatelessWidget {
             ),
           ),
           const Spacer(),
+          const SizedBox(height: 30, child: Center(child: AccountButton())),
           SizedBox(
             height: 30,
             child: Align(

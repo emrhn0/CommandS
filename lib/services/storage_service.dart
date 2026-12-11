@@ -30,6 +30,10 @@ class StorageService {
   /// connections that are still there, only unreadable.
   bool loadFailed = false;
 
+  /// Called after any of the four lists is written; sync uses it to send the
+  /// change to the account's other devices.
+  void Function()? onSaved;
+
   /// [raw] as a JSON list, or null after marking [loadFailed].
   List? _decodeList(String raw) {
     try {
@@ -58,6 +62,7 @@ class StorageService {
     if (loadFailed) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kLayouts, jsonEncode(layouts.map((l) => l.toJson()).toList()));
+    onSaved?.call();
   }
 
   Future<List<ConnectionFolder>> loadFolders() async {
@@ -80,6 +85,7 @@ class StorageService {
     if (!await prefs.setString(_kFolders, jsonEncode(folders.map((f) => f.toJson()).toList()))) {
       throw StateError('Could not save folders.');
     }
+    onSaved?.call();
   }
 
   static const _kPasswordEnc = 'passwordEnc';
@@ -156,6 +162,7 @@ class StorageService {
       encoded.add(json);
     }
     await prefs.setString(_kProfiles, jsonEncode(encoded));
+    onSaved?.call();
   }
 
   Future<List<SavedConnection>> loadConnections() async {
@@ -264,6 +271,7 @@ class StorageService {
       throw StateError('Could not save connections.');
     }
     needsPasswordMigration = !migrated;
+    onSaved?.call();
   }
 
   // ---- JSON export/import ----

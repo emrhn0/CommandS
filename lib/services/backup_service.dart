@@ -11,7 +11,10 @@ enum BackupReason {
   manual('manual'),
   beforeImport('before-import'),
   beforeDelete('before-delete'),
-  beforeRestore('before-restore');
+  beforeRestore('before-restore'),
+
+  /// Taken when sync is turned on and before it removes anything.
+  beforeSync('before-sync');
 
   const BackupReason(this.code);
   final String code;

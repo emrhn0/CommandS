@@ -40,6 +40,7 @@ class _BackupsPanelState extends State<BackupsPanel> {
         BackupReason.beforeImport => tr('Before an import'),
         BackupReason.beforeDelete => tr('Before a delete'),
         BackupReason.beforeRestore => tr('Before a restore'),
+        BackupReason.beforeSync => tr('Before sync'),
       };
 
   static String _two(int n) => n.toString().padLeft(2, '0');

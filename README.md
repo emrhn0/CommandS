@@ -77,15 +77,22 @@ Things you will not find in most SSH and RDP managers:
 - **Split view that remembers.** Arrange several sessions on one screen and
   save the arrangement as a layout, to bring the same sessions back in the
   same places later.
-- **Free**, with no account, no sign-in and no subscription.
+- **Free**, with no subscription. An account is optional: sign in only to sync
+  between your computers.
 
 ## Passwords and privacy
 
 - Saved passwords are encrypted on your computer (Windows DPAPI, macOS
   Keychain). They are never written to a command line or a temporary file.
-- Your connections are kept only on your computer. The app goes online
-  only to check GitHub for updates, and when you send feedback, which is
-  anonymous: only your message, the app version and the operating system.
+- Without sign-in, your connections are kept only on your computer. The app
+  goes online only to check GitHub for updates, and when you send feedback,
+  which is anonymous: only your message, the app version and the operating
+  system.
+- Signing in (the account button in the title bar) syncs your folders,
+  connections and passwords between your computers. Your computer keeps its
+  own copy and its backups. With end-to-end encryption on, everything is
+  encrypted with your sync key before it leaves the computer. See
+  [PRIVACY.md](PRIVACY.md).
 
 ## AI agents (MCP)
 

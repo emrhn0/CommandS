@@ -24,6 +24,9 @@ import '../services/session_controller.dart';
 import '../services/backup_service.dart';
 import '../services/app_commands.dart';
 import '../services/storage_service.dart';
+import '../services/sync/supabase_backend.dart';
+import '../services/sync/sync_merge.dart';
+import '../services/sync/sync_service.dart';
 import '../services/pty_session.dart';
 import '../services/hostname_discovery.dart';
 import '../theme/theme_presets.dart';
@@ -106,9 +109,45 @@ class TabGroup {
 }
 
 class AppState extends ChangeNotifier {
-  AppState({HostnameDetectionLog? hostnameLog})
+  AppState({HostnameDetectionLog? hostnameLog, SyncBackend? syncBackend})
       : _hostnameLog = hostnameLog ?? HostnameDetectionLog() {
+    // Tests never reach the real server; they pass a backend of their own.
+    final backend = syncBackend ?? (Platform.environment.containsKey('FLUTTER_TEST') ? null : SupabaseSyncBackend());
+    if (backend != null) {
+      sync = SyncService(
+        backend: backend,
+        host: SyncHost(
+          read: () => SyncData(
+            folders: folders,
+            connections: connections,
+            profiles: credentialProfiles,
+            layouts: layouts,
+          ),
+          apply: _applySynced,
+          loadFailed: () => _storage.loadFailed,
+          backUp: () => backups.backUp(BackupReason.beforeSync),
+        ),
+      );
+      _storage.onSaved = sync!.localChanged;
+    }
     ready = _load();
+  }
+
+  /// Sign-in and sync with the account's other devices; null in tests that
+  /// do not ask for it.
+  SyncService? sync;
+
+  /// Takes in what sync brought from the account's other devices.
+  Future<void> _applySynced(SyncData data) async {
+    folders = data.folders;
+    connections = data.connections;
+    credentialProfiles = data.profiles;
+    layouts = data.layouts;
+    await _storage.saveFolders(folders);
+    await _storage.saveConnections(connections);
+    await _storage.saveProfiles(credentialProfiles);
+    await _storage.saveLayouts(layouts);
+    notifyListeners();
   }
 
   /// Done once the saved state (theme, connections, settings) is read. The
@@ -546,6 +585,8 @@ class AppState extends ChangeNotifier {
     // Only a store that was read is worth a copy. It is not waited for: a
     // backup never holds up the start.
     if (!_storage.loadFailed) dailyBackup = backups.dailyIfDue();
+    // Sync starts after the start-up saves below, in the background.
+    if (!_storage.loadFailed) unawaited(ready.then((_) => sync?.start()));
     final deduped = _dedupeExisting();
     final rescued = _rescueUnreachable();
     final changed = deduped || rescued;
