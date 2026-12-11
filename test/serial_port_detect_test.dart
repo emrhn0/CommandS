@@ -34,6 +34,9 @@ void main() {
     final input = find.byType(TextField);
     expect(tester.widget<TextField>(input).controller!.text, '1');
     expect(find.byKey(const ValueKey('serial-port-COM1')), findsOneWidget);
+    // The protocol picker keeps its name; the speed sits inside the port field.
+    expect(find.text(QuickProtocol.serial.label), findsOneWidget);
+    expect(find.descendant(of: input, matching: find.byTooltip('Speed')), findsOneWidget);
 
     // Something typed is never overwritten.
     await tester.enterText(input, '7:115200');
@@ -78,6 +81,14 @@ void main() {
     await tester.pump();
     expect(app.opened, [('COM3', 115200), ('COM4', 9600)]);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  test("a Mac's own ports are not offered as cables", () {
+    expect(isCableSerialName('tty.usbserial-120'), isTrue);
+    expect(isCableSerialName('tty.usbmodem14101'), isTrue);
+    for (final own in ['tty.wlan-debug', 'tty.debug-console', 'tty.Bluetooth-Incoming-Port', 'cu.usbserial-120']) {
+      expect(isCableSerialName(own), isFalse, reason: own);
+    }
   });
 
   test('the ports this computer has are listed in COM order', () {

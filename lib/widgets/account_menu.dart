@@ -43,7 +43,7 @@ class AccountButton extends StatelessWidget {
       builder: (context, _) {
         final scheme = Theme.of(context).colorScheme;
         final initial = (sync.email ?? '').trim();
-        final dot = sync.signedIn ? dotColor(sync.status) : null;
+        final dot = sync.signedIn ? dotColor(sync.shownStatus) : null;
         return Tooltip(
           message: sync.signedIn ? (sync.email ?? tr('Account')) : tr('Sign in'),
           waitDuration: const Duration(milliseconds: 600),
@@ -128,6 +128,18 @@ class AccountCard extends StatefulWidget {
 class _AccountCardState extends State<AccountCard> {
   final _keyField = TextEditingController();
   bool _busy = false;
+
+  /// Only a sync the user asked for says so; background rounds stay quiet.
+  bool _syncingByHand = false;
+
+  Future<void> _syncByHand(SyncService sync) async {
+    setState(() => _syncingByHand = true);
+    try {
+      await _run(sync.sync);
+    } finally {
+      if (mounted) setState(() => _syncingByHand = false);
+    }
+  }
   String? _keyError;
 
   @override
@@ -293,7 +305,7 @@ class _AccountCardState extends State<AccountCard> {
     if (ok) _keyField.clear();
   }
 
-  String _statusText(SyncService sync) => switch (sync.status) {
+  String _statusText(SyncService sync) => switch (_syncingByHand ? SyncStatus.syncing : sync.shownStatus) {
         SyncStatus.signedOut => '',
         SyncStatus.signingIn => tr('Continue in your browser.'),
         SyncStatus.syncing => tr('Syncing...'),
@@ -480,8 +492,9 @@ class _AccountCardState extends State<AccountCard> {
   Widget _signedIn(BuildContext context, SyncService sync, TextStyle small) {
     final palette = AppPalette.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final dot = AccountButton.dotColor(sync.status);
-    final statusText = sync.status == SyncStatus.confirmDeletes ? tr('Waiting for you') : _statusText(sync);
+    final shown = _syncingByHand ? SyncStatus.syncing : sync.shownStatus;
+    final dot = AccountButton.dotColor(shown);
+    final statusText = shown == SyncStatus.confirmDeletes ? tr('Waiting for you') : _statusText(sync);
     return Column(
       key: const Key('sync-panel'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -493,7 +506,7 @@ class _AccountCardState extends State<AccountCard> {
         _SectionTitle(tr('Sync')),
         _Section(children: [
           _SectionRow(
-            leading: Icon(sync.status == SyncStatus.upToDate ? Icons.cloud_done_outlined : Icons.cloud_outlined, size: 17, color: dot ?? palette.textDim),
+            leading: Icon(shown == SyncStatus.upToDate ? Icons.cloud_done_outlined : Icons.cloud_outlined, size: 17, color: dot ?? palette.textDim),
             title: Text(statusText,
                 key: const Key('sync-status'),
                 maxLines: 3,
@@ -502,11 +515,11 @@ class _AccountCardState extends State<AccountCard> {
             trailing: IconButton(
               tooltip: tr('Sync now'),
               visualDensity: VisualDensity.compact,
-              onPressed: _busy || sync.status == SyncStatus.syncing ? null : () => _run(sync.sync),
+              onPressed: _busy ? null : () => _syncByHand(sync),
               icon: const Icon(Icons.sync, size: 17),
             ),
           ),
-          if (sync.status == SyncStatus.confirmDeletes)
+          if (sync.shownStatus == SyncStatus.confirmDeletes)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -525,7 +538,7 @@ class _AccountCardState extends State<AccountCard> {
                 FilledButton(onPressed: _busy ? null : () => _run(sync.keepDeleted), child: Text(tr('Keep them'))),
               ]),
             ),
-          if (sync.status == SyncStatus.needsKey)
+          if (sync.shownStatus == SyncStatus.needsKey)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -559,12 +572,12 @@ class _AccountCardState extends State<AccountCard> {
               scale: 0.8,
               child: Switch(
                 value: sync.e2e,
-                onChanged: _busy || sync.status == SyncStatus.needsKey ? null : (on) => _toggleE2e(sync, on),
+                onChanged: _busy || sync.shownStatus == SyncStatus.needsKey ? null : (on) => _toggleE2e(sync, on),
               ),
             ),
-            onTap: _busy || sync.status == SyncStatus.needsKey ? null : () => _toggleE2e(sync, !sync.e2e),
+            onTap: _busy || sync.shownStatus == SyncStatus.needsKey ? null : () => _toggleE2e(sync, !sync.e2e),
           ),
-          if (sync.e2e && sync.status != SyncStatus.needsKey)
+          if (sync.e2e && sync.shownStatus != SyncStatus.needsKey)
             _SectionRow(
               key: const Key('sync-show-key'),
               leading: Icon(Icons.key_outlined, size: 17, color: palette.textDim),

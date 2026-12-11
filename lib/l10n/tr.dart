@@ -760,7 +760,7 @@ const turkish = <String, String>{
   'Signed in as {email}': '{email} olarak giriş yapıldı',
   'Sync is not available in this build.': 'Senkron bu sürümde yok.',
   'Sync now': 'Şimdi senkronla',
-  'Syncing...': 'Senkronlanıyor...',
+  'Syncing...': 'Eşitleniyor...',
   'Up to date.': 'Güncel.',
   'Your saved connections could not be read, so sync is paused. Restore a backup first.': 'Kayıtlı bağlantılar okunamadı, bu yüzden senkron duraklatıldı. Önce bir yedeği geri yükle.',
   'Your sync key': 'Senkron anahtarın',

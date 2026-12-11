@@ -33,6 +33,12 @@ import 'terminal_recording.dart';
   return (port: '/dev/$name', baud: baud);
 }
 
+/// Whether a name under /dev on macOS is a serial cable rather than one of the
+/// ports the Mac keeps for itself (`tty.Bluetooth-Incoming-Port`,
+/// `tty.debug-console`, `tty.wlan-debug` and the like).
+bool isCableSerialName(String name) =>
+    name.startsWith('tty.') && !RegExp('bluetooth|debug|wlan|airpods', caseSensitive: false).hasMatch(name);
+
 /// The serial ports plugged in now, as the quick connect box takes them:
 /// `COM3` on Windows (from the registry list Windows keeps current as
 /// cables come and go), a name under /dev on macOS (`tty.usbserial-120`).
@@ -42,7 +48,7 @@ List<String> listSerialPorts() {
       return Directory('/dev')
           .listSync()
           .map((e) => e.path.split('/').last)
-          .where((n) => n.startsWith('tty.') && !n.contains('Bluetooth') && n != 'tty.debug-console')
+          .where(isCableSerialName)
           .toList()
         ..sort();
     } on FileSystemException {

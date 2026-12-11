@@ -282,9 +282,9 @@ void main() {
     )), dark: true));
     await tester.pumpAndSettle();
 
-    // Serial shows only its icon, leaving room for the speed.
-    expect(find.text('Serial'), findsNothing);
-    expect(find.text('9600'), findsOneWidget);
+    // Serial keeps its name like every protocol; the speed sits in the port field.
+    expect(find.text('Serial'), findsOneWidget);
+    expect(find.descendant(of: find.byType(TextField), matching: find.text('9600')), findsOneWidget);
     // "COM" on Windows, "/dev/" on a Mac.
     final prefix = Platform.isWindows ? 'COM' : '/dev/';
     expect(find.text(prefix), findsOneWidget, reason: 'shown before anything is typed');
@@ -301,7 +301,7 @@ void main() {
     expect(find.text('Quick connect with'), findsOneWidget);
     expect(find.text('SSH'), findsOneWidget);
     expect(find.text('RDP'), findsOneWidget);
-    expect(find.text('Serial'), findsOneWidget);
+    expect(find.text('Serial'), findsNWidgets(2), reason: 'the menu and the picker under it');
     expect(find.byIcon(Icons.check), findsOneWidget);
     await tester.tap(find.text('SSH'));
     await tester.pumpAndSettle();

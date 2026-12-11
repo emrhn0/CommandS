@@ -142,7 +142,13 @@ class SyncService extends ChangeNotifier {
   bool _again = false;
   bool _applying = false;
 
+  /// What to show: a sync running in the background keeps the last outcome
+  /// on screen, so the panel and the dot do not flicker with every round.
+  SyncStatus get shownStatus => status == SyncStatus.syncing ? _settled ?? status : status;
+  SyncStatus? _settled;
+
   void _set(SyncStatus s, [String? error]) {
+    if (s != SyncStatus.syncing) _settled = s == SyncStatus.signedOut || s == SyncStatus.signingIn ? null : s;
     status = s;
     lastError = error;
     notifyListeners();

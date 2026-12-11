@@ -221,31 +221,41 @@ class _QuickConnectBarState extends State<QuickConnectBar> {
                             )
                           : null,
                       prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
-                      suffixIcon: IconButton(
-                        icon: const Icon(Icons.arrow_forward, size: 14),
-                        tooltip: tr('Connect'),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: _connect,
+                      suffixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+                      // Serial's speed sits in the field: it belongs to the port,
+                      // and the protocol picker keeps its width.
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (serial)
+                            _MenuPicker(
+                              tooltip: tr('Speed'),
+                              label: _baud.toString(),
+                              header: tr('Speed'),
+                              embedded: true,
+                              actions: [
+                                for (final baud in SerialSessionController.commonBauds)
+                                  MenuAction('$baud', baud.toString(), Icons.speed, checked: baud == _baud),
+                              ],
+                              onPicked: (key) => setState(() => _baud = int.parse(key)),
+                            ),
+                          Tooltip(
+                            message: tr('Connect'),
+                            child: InkResponse(
+                              onTap: _connect,
+                              radius: 14,
+                              child: const SizedBox(width: 28, height: 28, child: Icon(Icons.arrow_forward, size: 14)),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                 ),
               ),
-              if (serial) ...[
-                const SizedBox(width: 6),
-                _MenuPicker(
-                  tooltip: tr('Speed'),
-                  label: _baud.toString(),
-                  header: tr('Speed'),
-                  actions: [
-                    for (final baud in SerialSessionController.commonBauds)
-                      MenuAction('$baud', baud.toString(), Icons.speed, checked: baud == _baud),
-                  ],
-                  onPicked: (key) => setState(() => _baud = int.parse(key)),
-                ),
-              ],
               const SizedBox(width: 6),
-              _ProtocolPicker(value: _protocol, onChanged: _setProtocol),
+              // In a narrow sidebar the picker shows its icon alone, so the field stays usable.
+              _ProtocolPicker(value: _protocol, onChanged: _setProtocol, compact: app.sidebarWidth < 250),
             ],
           ),
           if (serial && _ports.isNotEmpty)
@@ -292,7 +302,11 @@ class _MenuPicker extends StatelessWidget {
     required this.header,
     required this.actions,
     required this.onPicked,
+    this.embedded = false,
   });
+
+  /// Inside a text field: no frame of its own, a hairline before it.
+  final bool embedded;
   final String tooltip;
   final String label;
   final String header;
@@ -305,11 +319,13 @@ class _MenuPicker extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: theme.inputDecorationTheme.fillColor,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(6),
-          side: BorderSide(color: theme.dividerColor),
-        ),
+        color: embedded ? Colors.transparent : theme.inputDecorationTheme.fillColor,
+        shape: embedded
+            ? Border(left: BorderSide(color: theme.dividerColor))
+            : RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(6),
+                side: BorderSide(color: theme.dividerColor),
+              ),
         clipBehavior: Clip.antiAlias,
         child: Builder(
           builder: (context) => InkWell(
@@ -325,13 +341,18 @@ class _MenuPicker extends StatelessWidget {
               if (picked != null) onPicked(picked);
             },
             child: Container(
-              height: 28,
-              padding: const EdgeInsets.only(left: 8, right: 4),
+              height: embedded ? 18 : 28,
+              padding: EdgeInsets.only(left: embedded ? 6 : 8, right: embedded ? 1 : 4),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                  const Icon(Icons.expand_more, size: 16),
+                  Text(label,
+                      style: TextStyle(
+                        fontSize: embedded ? 11 : 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: embedded ? theme.textTheme.bodySmall?.color : null,
+                      )),
+                  Icon(Icons.expand_more, size: embedded ? 13 : 16, color: embedded ? theme.textTheme.bodySmall?.color : null),
                 ],
               ),
             ),
@@ -345,7 +366,8 @@ class _MenuPicker extends StatelessWidget {
 /// Shows the protocol quick connect will use; clicking it opens the same
 /// desktop menu as the connection tree, with the current choice ticked.
 class _ProtocolPicker extends StatefulWidget {
-  const _ProtocolPicker({required this.value, required this.onChanged});
+  const _ProtocolPicker({required this.value, required this.onChanged, this.compact = false});
+  final bool compact;
   final QuickProtocol value;
   final ValueChanged<QuickProtocol> onChanged;
 
@@ -390,8 +412,7 @@ class _ProtocolPickerState extends State<_ProtocolPicker> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(widget.value.icon, size: 13),
-                // Serial needs the room for its speed; "COM" in the field already says serial.
-                if (widget.value != QuickProtocol.serial) ...[
+                if (!widget.compact) ...[
                   const SizedBox(width: 5),
                   Text(
                     tr(widget.value.label),

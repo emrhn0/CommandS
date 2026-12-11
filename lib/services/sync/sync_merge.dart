@@ -123,8 +123,12 @@ class SyncCodec {
 
   /// A fingerprint of everything the item holds, secrets included, so a
   /// changed password is noticed. Only the fingerprint is stored.
+  ///
+  /// An order's `ranked` is left out: it differs between computers that show
+  /// the same order, and counting it sent the order back and forth forever.
   static String fingerprint(SyncItem item) {
-    final canonical = jsonEncode([item.kind.code, _sorted(item.payload), _sorted(item.secrets)]);
+    final payload = item.kind == SyncKind.order ? ({...item.payload}..remove('ranked')) : item.payload;
+    final canonical = jsonEncode([item.kind.code, _sorted(payload), _sorted(item.secrets)]);
     return sha256.convert(utf8.encode(canonical)).toString();
   }
 

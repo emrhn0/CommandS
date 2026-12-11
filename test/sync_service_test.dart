@@ -390,6 +390,35 @@ void main() {
     expect(b.data.folders.length, 3);
   });
 
+  test('two computers with the same order stop sending it: no endless back and forth', () async {
+    final server = FakeServer();
+    SyncData ordered(List<String> ids, int ranked) => SyncData(
+        folders: [for (final id in ids) ConnectionFolder(id: id, name: 'CUSTOMER-$id')],
+        connections: [],
+        profiles: [],
+        layouts: [],
+        folderOrder: ids,
+        connectionOrder: [],
+        folderRanked: ranked,
+        connectionRanked: 0);
+    // Arranged by hand on one; the other follows names, so nothing is placed by hand there.
+    final a = Device(server, data: ordered(['b', 'a'], 2));
+    await a.sync.start();
+    final b = Device(server, data: ordered([], 0));
+    await b.sync.start();
+    // The app keeps only what it shows; its hand-placed count stays its own.
+    b.data = ordered(b.data.folderOrder!, 0);
+    await a.sync.sync();
+    await b.sync.sync();
+    final settled = server.rows['order:folders']!.updatedAt;
+    for (var i = 0; i < 3; i++) {
+      await a.sync.sync();
+      await b.sync.sync();
+    }
+    expect(server.rows['order:folders']!.updatedAt, settled);
+    expect(b.data.folderOrder, ['b', 'a']);
+  });
+
   test('dragging a folder in the app sends the new order, and an order from elsewhere is shown', () async {
     SharedPreferences.setMockInitialValues({
       'commands.folders': jsonEncode([
@@ -416,5 +445,17 @@ void main() {
     ]);
     await app.sync!.sync();
     expect([for (final f in app.sortFolders([...app.folders])) f.id], ['f1', 'f2']);
+  });
+
+  test('a sync in the background keeps showing the last outcome', () async {
+    final a = Device(FakeServer(), data: _data(connections: [_conn('1')]));
+    await a.sync.start();
+    expect(a.sync.shownStatus, SyncStatus.upToDate);
+    final seen = <SyncStatus>[];
+    a.sync.addListener(() => seen.add(a.sync.shownStatus));
+    final round = a.sync.sync();
+    expect(a.sync.status, SyncStatus.syncing);
+    await round;
+    expect(seen, everyElement(SyncStatus.upToDate));
   });
 }
