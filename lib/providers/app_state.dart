@@ -132,9 +132,11 @@ class AppState extends ChangeNotifier {
           loadFailed: () => _storage.loadFailed,
           backUp: () => backups.backUp(BackupReason.beforeSync),
           workspaces: workspaces,
+          settingsApplied: _applySyncedSettings,
         ),
       );
       _storage.onSaved = sync!.localChanged;
+      addListener(sync!.settingsChanged);
     }
     backups.workspace = () => _stamp(workspaces.current);
     ready = _load();
@@ -143,6 +145,19 @@ class AppState extends ChangeNotifier {
   /// Sign-in and sync with the account's other devices; null in tests that
   /// do not ask for it.
   SyncService? sync;
+
+  /// The MCP server takes in its own synced settings; set by the app's root.
+  Future<void> Function()? onSettingsSynced;
+
+  Future<void> _applySyncedSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    favoriteConnectionIds = prefs.getStringList(_kFavorites) ?? [];
+    await _loadSettings(prefs, synced: true);
+    for (final tab in tabs) {
+      if (tab.controller case final SerialSessionController serial) serial.recordByDefault = recordSerialSessions;
+    }
+    await onSettingsSynced?.call();
+  }
 
   /// The lists this computer has; [folders], [connections] and the rest are
   /// those of the one in use.
@@ -166,9 +181,46 @@ class AppState extends ChangeNotifier {
       layouts = await _storage.loadLayouts();
       credentialProfiles = await _storage.loadProfiles();
       _loadListOrder(await SharedPreferences.getInstance());
+      await _loadOthers();
     });
     notifyListeners();
   }
+
+  /// What the workspaces that are not in use hold, by workspace id. They only
+  /// change while they are open, so this is read at start and on a switch.
+  final Map<String, SyncData> _others = {};
+
+  Future<void> _loadOthers() async {
+    final loaded = <String, SyncData>{};
+    for (final w in workspaces.all) {
+      if (w == workspaces.current) continue;
+      final store = StorageService.aside(await workspaces.listsOf(w));
+      loaded[w.id] = SyncData(
+        folders: await store.loadFolders(),
+        connections: await store.loadConnections(),
+        profiles: await store.loadProfiles(),
+        layouts: await store.loadLayouts(),
+      );
+    }
+    _others
+      ..clear()
+      ..addAll(loaded);
+  }
+
+  SyncData get _open =>
+      SyncData(folders: folders, connections: connections, profiles: credentialProfiles, layouts: layouts);
+
+  /// The lists of every workspace shown, the one in use first.
+  List<SyncData> get allLists => [_open, for (final w in workspaces.visible) ?_others[w.id]];
+
+  /// What [w] holds, in use or not. To look at: changes go to the one in use.
+  SyncData listsOf(Workspace w) => w == workspaces.current
+      ? _open
+      : _others[w.id] ?? SyncData(folders: [], connections: [], profiles: [], layouts: []);
+
+  /// Gets the items of a synced workspace never opened on this computer, which
+  /// are only on the server. False if they could not be brought here.
+  Future<bool> bringWorkspace(Workspace w) async => await sync?.bringHere(w) ?? true;
 
   /// Shows another workspace's folders and connections. Open tabs stay open.
   Future<void> switchWorkspace(String id) async {
@@ -343,7 +395,8 @@ class AppState extends ChangeNotifier {
 
   CredentialProfile? profileOf(SavedConnection conn) {
     final id = conn.credentialProfileId;
-    return id == null ? null : credentialProfiles.where((p) => p.id == id).firstOrNull;
+    if (id == null) return null;
+    return [for (final l in allLists) ...l.profiles].where((p) => p.id == id).firstOrNull;
   }
 
   /// [conn] as it logs in: with its profile's user name and password when it
@@ -699,6 +752,7 @@ class AppState extends ChangeNotifier {
     // install's saved connections come from (see MacPrefsMigration).
     await MacPrefsMigration.run();
     await workspaces.load();
+    await _loadOthers();
     folders = await _storage.loadFolders();
     connections = await _storage.loadConnections();
     layouts = await _storage.loadLayouts();
@@ -722,8 +776,22 @@ class AppState extends ChangeNotifier {
     }
     final prefs = await SharedPreferences.getInstance();
     _loadListOrder(prefs);
+    final time = (prefs.getString(_kTimeToday) ?? '').split(' ');
+    if (time.length == 2) {
+      _timeDay = time[0];
+      _endedToday = Duration(seconds: int.tryParse(time[1]) ?? 0);
+    }
+    sidebarWidth = (prefs.getDouble(_kSidebarWidth) ?? defaultSidebarWidth).clamp(minSidebarWidth, maxSidebarWidth);
+    sidebarVisible = prefs.getBool(_kSidebarVisible) ?? true;
+    await _loadSettings(prefs);
+  }
+
+  /// Reads what Settings holds: at start, and after another computer's
+  /// changes were stored ([synced]), when one may also be back at its default.
+  Future<void> _loadSettings(SharedPreferences prefs, {bool synced = false}) async {
     _recordSerialSessions = prefs.getBool(_kRecordSerialSessions) ?? false;
     KeywordHighlighter.enabled = prefs.getBool(_kHighlightKeywords) ?? true;
+    _commandHotkeys.clear();
     try {
       final saved = jsonDecode(prefs.getString(_kCommandHotkeys) ?? '{}') as Map<String, dynamic>;
       for (final command in AppCommand.all) {
@@ -735,21 +803,15 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       // An unreadable optional setting leaves the default shortcuts intact.
     }
-    final time = (prefs.getString(_kTimeToday) ?? '').split(' ');
-    if (time.length == 2) {
-      _timeDay = time[0];
-      _endedToday = Duration(seconds: int.tryParse(time[1]) ?? 0);
-    }
-    sidebarWidth = (prefs.getDouble(_kSidebarWidth) ?? defaultSidebarWidth).clamp(minSidebarWidth, maxSidebarWidth);
-    sidebarVisible = prefs.getBool(_kSidebarVisible) ?? true;
     customLayouts = [
       for (final raw in prefs.getStringList(_kCustomLayouts) ?? const <String>[]) ?_readCustomLayout(raw),
     ];
     updateChannel = releaseChannelFromString(prefs.getString(_kUpdateChannel));
     final bg = prefs.getInt(_kTerminalBg);
     final fg = prefs.getInt(_kTerminalFg);
-    if (bg != null) terminalBackground = Color(bg);
-    if (fg != null) terminalForeground = Color(fg);
+    terminalBackground = bg == null ? defaultTerminalBackground : Color(bg);
+    terminalForeground = fg == null ? defaultTerminalForeground : Color(fg);
+    terminalAnsi = null;
     final ansi = prefs.getStringList(_kTerminalAnsi);
     if (ansi != null && ansi.length == 16) {
       final parsed = [for (final v in ansi) int.tryParse(v)];
@@ -764,7 +826,7 @@ class AppState extends ChangeNotifier {
     if (activeTheme == null) themeId = null;
     themeFollowsSystem = prefs.getBool(_kThemeFollowsSystem) ?? false;
     final font = prefs.getString(_kTerminalFont);
-    if (font != null && font.trim().isNotEmpty) terminalFontFamily = font;
+    terminalFontFamily = font == null || font.trim().isEmpty ? null : font;
     terminalFontSize = prefs.getDouble(_kTerminalFontSize) ?? defaultTerminalFontSize;
     // beta.4 kept a plain switch: on stays on, anything else follows the
     // system.
@@ -812,7 +874,7 @@ class AppState extends ChangeNotifier {
       }
     }
     // The system may have changed mode while the app was closed.
-    if (themeFollowsSystem && themeId != systemThemeId) {
+    if (themeFollowsSystem && (themeId != systemThemeId || synced && _terminalFromTheme)) {
       final theme = _theme(systemThemeId);
       if (theme != null) await _applyTheme(theme);
     }
@@ -1715,8 +1777,10 @@ class AppState extends ChangeNotifier {
   /// selection dialog); folders are included whenever they contain at least
   /// one exported connection or a kept sub-folder. Null exports everything.
   ({List<ConnectionFolder> folders, List<SavedConnection> connections}) _selectSubset(
+    SyncData from,
     Set<String>? connectionIds,
   ) {
+    final SyncData(:folders, :connections) = from;
     if (connectionIds == null) return (folders: folders, connections: connections);
     final selectedConnections = connections.where((c) => connectionIds.contains(c.id)).toList();
     final neededFolderIds = <String>{};
@@ -1760,10 +1824,11 @@ class AppState extends ChangeNotifier {
   }
 
   ({List<ConnectionFolder> folders, List<SavedConnection> connections}) _exportSubset(
+    SyncData from,
     Set<String>? connectionIds,
     Set<String>? passwordIds,
   ) {
-    final subset = _selectSubset(connectionIds);
+    final subset = _selectSubset(from, connectionIds);
     return (
       folders: subset.folders,
       connections: [for (final c in subset.connections) _forExport(c, passwordIds)],
@@ -1773,11 +1838,14 @@ class AppState extends ChangeNotifier {
   /// The saved layouts that go along with [subset]: those whose every
   /// connection is exported. One whose folder is not part of the export
   /// lands at the top level.
-  List<SavedLayout> _exportLayouts(({List<ConnectionFolder> folders, List<SavedConnection> connections}) subset) {
+  List<SavedLayout> _exportLayouts(
+    SyncData from,
+    ({List<ConnectionFolder> folders, List<SavedConnection> connections}) subset,
+  ) {
     final exported = {for (final c in subset.connections) c.id};
     final folderIds = {for (final f in subset.folders) f.id};
     return [
-      for (final l in layouts)
+      for (final l in from.layouts)
         if (l.connectionIds.any((id) => id != null) &&
             l.connectionIds.every((id) => id == null || exported.contains(id)))
           SavedLayout(
@@ -1791,20 +1859,24 @@ class AppState extends ChangeNotifier {
     ];
   }
 
-  String exportAll({Set<String>? connectionIds, Set<String>? passwordIds}) {
-    final subset = _exportSubset(connectionIds, passwordIds);
+  /// Exports the workspace in use, or the one whose lists are [from].
+  String exportAll({SyncData? from, Set<String>? connectionIds, Set<String>? passwordIds}) {
+    final source = from ?? _open;
+    final subset = _exportSubset(source, connectionIds, passwordIds);
     return _storage.exportJson(
-        folders: subset.folders, connections: subset.connections, layouts: _exportLayouts(subset));
+        folders: subset.folders, connections: subset.connections, layouts: _exportLayouts(source, subset));
   }
 
-  String exportAllXml({Set<String>? connectionIds, Set<String>? passwordIds}) {
-    final subset = _exportSubset(connectionIds, passwordIds);
+  String exportAllXml({SyncData? from, Set<String>? connectionIds, Set<String>? passwordIds}) {
+    final source = from ?? _open;
+    final subset = _exportSubset(source, connectionIds, passwordIds);
     return _storage.exportXml(
-        folders: subset.folders, connections: subset.connections, layouts: _exportLayouts(subset));
+        folders: subset.folders, connections: subset.connections, layouts: _exportLayouts(source, subset));
   }
 
-  String exportAllCsv({Set<String>? connectionIds, Set<String>? passwordIds}) {
-    final subset = _exportSubset(connectionIds, passwordIds);
+  String exportAllCsv({SyncData? from, Set<String>? connectionIds, Set<String>? passwordIds}) {
+    final source = from ?? _open;
+    final subset = _exportSubset(source, connectionIds, passwordIds);
     return _storage.exportCsv(folders: subset.folders, connections: subset.connections);
   }
 
@@ -1948,6 +2020,7 @@ class AppState extends ChangeNotifier {
   /// The names of folder [folderId] and the folders above it, outermost
   /// first, as the connection list shows them.
   List<String> folderNamesOf(String? folderId) {
+    final folders = [for (final l in allLists) ...l.folders];
     final names = <String>[];
     final seen = <String>{};
     var id = folderId;

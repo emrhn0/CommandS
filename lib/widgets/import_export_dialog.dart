@@ -15,7 +15,7 @@ import '../l10n/strings.dart';
 
 Future<void> showExportDialog(BuildContext context) async {
   final app = context.read<AppState>();
-  if (app.connections.isEmpty) {
+  if (app.connections.isEmpty && app.workspaces.visible.length < 2) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('No connections to export yet.'))));
     return;
   }
@@ -29,6 +29,9 @@ Future<void> showExportDialog(BuildContext context) async {
     // for it, connection by connection.
     showPasswordToggle: true,
     passwordsIncludedAtFirst: false,
+    workspace: app.workspaces.current,
+    workspaceLabel: tr('Export from'),
+    listsOf: app.listsOf,
   );
   if (picked == null) return;
 
@@ -61,13 +64,14 @@ Future<void> showExportDialog(BuildContext context) async {
   );
   if (format == null) return;
 
+  final from = app.listsOf(picked.workspace!);
   final String content;
   if (format == 'xml') {
-    content = app.exportAllXml(connectionIds: picked.connectionIds, passwordIds: picked.passwordIds);
+    content = app.exportAllXml(from: from, connectionIds: picked.connectionIds, passwordIds: picked.passwordIds);
   } else if (format == 'csv') {
-    content = app.exportAllCsv(connectionIds: picked.connectionIds, passwordIds: picked.passwordIds);
+    content = app.exportAllCsv(from: from, connectionIds: picked.connectionIds, passwordIds: picked.passwordIds);
   } else {
-    content = app.exportAll(connectionIds: picked.connectionIds, passwordIds: picked.passwordIds);
+    content = app.exportAll(from: from, connectionIds: picked.connectionIds, passwordIds: picked.passwordIds);
   }
 
   final path = await FilePicker.platform.saveFile(
@@ -134,8 +138,11 @@ Future<void> showImportDialog(BuildContext context) async {
         folders: rdm.folders,
         connections: rdm.connections,
         showPasswordToggle: false,
+        workspace: app.workspaces.current,
+        workspaceLabel: tr('Import into'),
       );
       if (picked == null) return;
+      await app.switchWorkspace(picked.workspace!.id);
       final chosen = RdmImportResult(
         folders: rdm.folders,
         connections: rdm.connections.where((c) => picked.connectionIds.contains(c.id)).toList(),
@@ -194,8 +201,11 @@ Future<void> _confirmAndImportParsed(
     folders: folders,
     connections: connections,
     showPasswordToggle: true,
+    workspace: app.workspaces.current,
+    workspaceLabel: tr('Import into'),
   );
   if (picked == null) return;
+  await app.switchWorkspace(picked.workspace!.id);
   final chosenConnections = connections.where((c) => picked.connectionIds.contains(c.id)).map((c) {
     if (!picked.passwordIds.contains(c.id)) {
       c.password = '';

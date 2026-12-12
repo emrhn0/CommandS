@@ -7,6 +7,7 @@ import '../services/sync/sync_service.dart';
 import '../services/workspace_store.dart';
 import '../theme/app_theme.dart';
 import 'app_dialog.dart';
+import 'app_select.dart';
 import 'context_menu.dart';
 
 /// What a workspace's tile can show, by the name it is saved under.
@@ -54,6 +55,89 @@ class WorkspaceTile extends StatelessWidget {
         (workspaceIcons[icon] ?? workspaceIcons.values.first).$1,
         size: size * 0.6,
         color: Color.lerp(base, dark ? Colors.white : Colors.black, dark ? 0.45 : 0.4),
+      ),
+    );
+  }
+}
+
+/// Picks the workspace a list is of, wherever folders and connections are
+/// shown outside the sidebar. Not there while there is only one.
+class WorkspaceSelect extends StatefulWidget {
+  const WorkspaceSelect({super.key, required this.value, required this.onChanged, this.label});
+
+  final Workspace value;
+
+  /// Called again once the items of a workspace never opened on this computer
+  /// have arrived.
+  final ValueChanged<Workspace> onChanged;
+  final String? label;
+
+  @override
+  State<WorkspaceSelect> createState() => _WorkspaceSelectState();
+}
+
+class _WorkspaceSelectState extends State<WorkspaceSelect> {
+  bool _busy = false;
+  bool _failed = false;
+
+  Future<void> _pick(AppState app, Workspace w) async {
+    setState(() {
+      _busy = true;
+      _failed = false;
+    });
+    widget.onChanged(w);
+    var ok = false;
+    try {
+      ok = await app.bringWorkspace(w);
+    } catch (e) {
+      debugPrint('A workspace could not be brought here: ${e.runtimeType}');
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _failed = !ok;
+    });
+    widget.onChanged(w);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final shown = app.workspaces.visible;
+    if (shown.length < 2) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.label case final label?)
+            Padding(
+              padding: const EdgeInsets.only(left: 1, bottom: 4),
+              child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+            ),
+          IgnorePointer(
+            ignoring: _busy,
+            child: AppSelect<String>(
+              key: const Key('workspace-select'),
+              value: widget.value.id,
+              onChanged: (id) => _pick(app, shown.firstWhere((w) => w.id == id)),
+              items: [
+                for (final w in shown)
+                  AppSelectItem(w.id, workspaceName(w), leading: WorkspaceTile(icon: w.icon, color: w.color, size: 20)),
+              ],
+            ),
+          ),
+          if (_busy) const LinearProgressIndicator(minHeight: 2),
+          if (_failed)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                tr('This workspace could not be brought to this computer, so nothing changed. Check your connection and try again.'),
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+        ],
       ),
     );
   }

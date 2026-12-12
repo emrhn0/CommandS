@@ -34,7 +34,16 @@ class StorageService {
   /// must not be written over them.
   bool _paused = false;
 
-  bool get _readOnly => loadFailed || _paused;
+  StorageService() : _aside = null;
+
+  /// Reads the lists of a workspace that is not in use; never saves.
+  StorageService.aside(Map<String, String?> lists) : _aside = lists;
+  final Map<String, String?>? _aside;
+
+  bool get _readOnly => loadFailed || _paused || _aside != null;
+
+  Future<String?> _stored(String key) async =>
+      _aside == null ? (await SharedPreferences.getInstance()).getString(key) : _aside[key];
 
   /// Runs [change] on the stored lists with saving stopped, once the saves
   /// already started are written.
@@ -65,8 +74,7 @@ class StorageService {
   }
 
   Future<List<SavedLayout>> loadLayouts() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kLayouts);
+    final raw = await _stored(_kLayouts);
     if (raw == null) return [];
     final list = _decodeList(raw);
     if (list == null) return [];
@@ -86,8 +94,7 @@ class StorageService {
   }
 
   Future<List<ConnectionFolder>> loadFolders() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kFolders);
+    final raw = await _stored(_kFolders);
     if (raw == null) return [];
     final list = _decodeList(raw);
     if (list == null) return [];
@@ -129,8 +136,7 @@ class StorageService {
   final Map<String, String> _unopenedProfiles = {};
 
   Future<List<CredentialProfile>> loadProfiles() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kProfiles);
+    final raw = await _stored(_kProfiles);
     _unopenedProfiles.clear();
     if (raw == null) return [];
     final list = _decodeList(raw);
@@ -186,8 +192,7 @@ class StorageService {
   }
 
   Future<List<SavedConnection>> loadConnections() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kConnections);
+    final raw = await _stored(_kConnections);
     needsPasswordMigration = false;
     _unopened.clear();
     _unopenedEnable.clear();

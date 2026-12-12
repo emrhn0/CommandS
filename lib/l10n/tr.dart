@@ -820,4 +820,6 @@ const turkish = <String, String>{
   'Orange': 'Turuncu',
   'Pink': 'Pembe',
   'Yellow': 'Sarı',
+  'Export from': 'Dışa aktarılacak workspace',
+  'Import into': 'İçe aktarılacak workspace',
 };

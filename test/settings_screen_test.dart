@@ -63,6 +63,7 @@ void main() {
           SettingsPage.hotkeys: 'Open command palette',
           SettingsPage.connections: 'Export connections',
           SettingsPage.sessionLogs: 'Choose log folder',
+          SettingsPage.mcp: 'MCP integration',
           SettingsPage.privacy: 'Passwords',
           SettingsPage.updates: 'Check for updates',
           SettingsPage.support: 'Support & feedback',

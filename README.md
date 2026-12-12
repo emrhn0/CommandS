@@ -89,7 +89,7 @@ Things you will not find in most SSH and RDP managers:
   which is anonymous: only your message, the app version and the operating
   system.
 - Signing in (the account button in the title bar) syncs your folders,
-  connections and passwords between your computers. Your computer keeps its
+  connections, passwords and settings between your computers. Your computer keeps its
   own copy and its backups. With end-to-end encryption on, everything is
   encrypted with your sync key before it leaves the computer. See
   [PRIVACY.md](PRIVACY.md).
@@ -100,7 +100,7 @@ CommandS can let an AI assistant work in your SSH sessions: Claude, ChatGPT,
 Cursor, or any app that supports MCP servers over HTTP.
 
 1. Open **Settings > MCP integration** and turn it on.
-2. Tick the connections the agent may use for SSH sessions.
+2. Tick the connections the agent may use for SSH sessions, in any workspace.
 3. Add the URL shown there to your AI app as an MCP server. For example, in
    Claude Code:
 

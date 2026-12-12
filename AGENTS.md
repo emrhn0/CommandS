@@ -51,6 +51,7 @@ flutter run -d macos
 | `packages/commands_rdp_mac` | The macOS RDP engine: FreeRDP linked statically (`tool/build_freerdp.sh` makes `FreeRDP.xcframework`, not in git), a C layer (`rdp_mac.c`) and a Swift plugin painting into a Flutter texture. macOS only; the Windows build does not see it. |
 | `lib/services/rdp_keymap.dart` | Mac keys to PC scancodes, Cmd as Ctrl, RDP mouse flags. |
 | `lib/services/workspace_store.dart`, `lib/widgets/workspace_switcher.dart` | Workspaces: separate lists of connections, switched at the top of the sidebar, each synced or kept on this computer. |
+| `lib/services/sync/settings_sync.dart` | The settings that sync with the account (`syncedSettings`): a new setting is synced once it is listed there. |
 | `lib/services/storage_service.dart`, `rdm_import.dart` | Persistence, import/export (JSON, XML, CSV). |
 | `lib/services/password_vault.dart` | AES-GCM for remembered passwords; the key lives in DPAPI (Windows) or the Keychain (macOS). |
 | `lib/services/feedback_service.dart` | Anonymous feedback to a Google Form. |
@@ -154,6 +155,17 @@ Do not "simplify" these without reading why.
     tells the other computers to keep their copy or drop it.
   - Only the workspace in use is synced. Before the server's copy goes
     (account deleted, or kept only here), the items are fetched first.
+  - Lists outside the sidebar (MCP access, export, import) pick a workspace
+    with `WorkspaceSelect`. `AppState.listsOf` gives the lists of any of them,
+    read only; a change always goes to the one in use. An agent may open an
+    allowed connection of any workspace shown.
+- **Settings sync per account, not per workspace** (`SettingsMerge`), as rows
+  of kind `setting` beside the list of workspaces. Starred connections go
+  with their workspace.
+  - With "Same as the computer" the resulting look is not sent: a light and a
+    dark computer would otherwise send it back and forth forever.
+  - The MCP address (secret and port), the session log folder and the
+    sidebar's width stay on their computer.
 - **Updates are checked every minute from the releases feed**
   (`releases.atom`), not the API. Unauthenticated API calls are limited to 60
   an hour per network, which an office checking that often would use up; the

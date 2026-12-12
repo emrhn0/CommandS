@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:provider/provider.dart';
 
@@ -14,11 +13,13 @@ import '../services/open_path.dart';
 import '../services/session_log.dart';
 import '../services/terminal_appearance.dart';
 import '../services/update_service.dart';
+import '../services/workspace_store.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_presets.dart';
 import '../widgets/app_select.dart';
 import '../widgets/backups_panel.dart';
 import '../widgets/color_picker_dialog.dart';
+import '../widgets/copy_button.dart';
 import '../widgets/credential_profiles.dart';
 import '../widgets/ssh_identity_editor.dart';
 import '../widgets/hotkeys_panel.dart';
@@ -28,6 +29,7 @@ import '../widgets/update_dialog.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../widgets/device_icon.dart';
+import '../widgets/workspace_switcher.dart';
 
 /// Opens the Settings page, on [page].
 Future<void> showSettings(BuildContext context, {SettingsPage page = SettingsPage.general}) {
@@ -43,6 +45,7 @@ enum SettingsPage {
   hotkeys('Hotkeys', Icons.keyboard_outlined),
   connections('Connections', Icons.swap_vert),
   sessionLogs('Session logs', Icons.description_outlined),
+  mcp('MCP integration', Icons.smart_toy_outlined),
   privacy('Privacy', Icons.shield_outlined),
   updates('Updates', Icons.system_update_alt),
   support('Support & feedback', Icons.chat_bubble_outline);
@@ -102,14 +105,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ];
       case SettingsPage.sessionLogs:
         return const [_Section(children: [_SessionLogSettings()])];
+      case SettingsPage.mcp:
+        return [if (hasMcpServer) const _Section(children: [_McpPanel()])];
       case SettingsPage.privacy:
-        return [
-          if (hasMcpServer) ...[
-            const _Section(title: 'MCP integration', children: [_McpPanel()]),
-            const SizedBox(height: 18),
-          ],
-          const _Section(title: 'Passwords', children: [_PasswordsNote()]),
-        ];
+        return const [_Section(title: 'Passwords', children: [_PasswordsNote()])];
       case SettingsPage.updates:
         return const [_Section(children: [_UpdatesPanel()])];
       case SettingsPage.support:
@@ -388,11 +387,6 @@ class _McpPanel extends StatefulWidget {
 class _McpPanelState extends State<_McpPanel> {
   bool _adding = false;
 
-  Future<void> _copy(String value) async {
-    await Clipboard.setData(ClipboardData(text: value));
-    if (mounted) _showMessage(tr('Copied'));
-  }
-
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -411,7 +405,7 @@ class _McpPanelState extends State<_McpPanel> {
         return;
       }
       final command = client.command(url);
-      final copy = await showDialog<bool>(
+      await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(tr('Could not add to {client}', values)),
@@ -426,11 +420,10 @@ class _McpPanelState extends State<_McpPanel> {
           ),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Close'))),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Copy command'))),
+            CopyButton(text: command, label: 'Copy command', outlined: true),
           ],
         ),
       );
-      if (mounted && copy == true) await _copy(command);
     } finally {
       if (mounted) setState(() => _adding = false);
     }
@@ -521,11 +514,7 @@ class _McpPanelState extends State<_McpPanel> {
             spacing: 8,
             runSpacing: 6,
             children: [
-              OutlinedButton.icon(
-                onPressed: () => _copy(url),
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                label: Text(tr('Copy MCP server URL')),
-              ),
+              CopyButton(text: url, label: 'Copy MCP server URL', outlined: true),
               for (final client in McpClient.values)
                 OutlinedButton(
                   onPressed: _adding ? null : () => _addClient(client, server, url),
@@ -682,6 +671,9 @@ class _McpConnectionPickerState extends State<_McpConnectionPicker> {
   final _expanded = <String>{};
   final _search = TextEditingController();
 
+  /// Null until one is picked: the one in use.
+  Workspace? _workspace;
+
   void _changed() => setState(() {});
 
   @override
@@ -715,13 +707,20 @@ class _McpConnectionPickerState extends State<_McpConnectionPicker> {
     final palette = AppPalette.of(context);
     final query = _search.text.trim().toLowerCase();
 
+    // Before the saved state is read there are no workspaces yet.
+    final shown = app.workspaces.visible;
+    final workspace = shown.isEmpty ? null : shown.contains(_workspace) ? _workspace! : app.workspaces.current;
+    final (:folders, :connections) = workspace == null
+        ? (folders: app.folders, connections: app.connections)
+        : (folders: app.listsOf(workspace).folders, connections: app.listsOf(workspace).connections);
+
     final ssh = [
-      for (final c in app.connections)
+      for (final c in connections)
         if (c.protocol == ConnectionProtocol.ssh && (query.isEmpty || c.name.toLowerCase().contains(query))) c,
     ];
-    final folderIds = {for (final f in app.folders) f.id};
+    final folderIds = {for (final f in folders) f.id};
     final childFolders = <String?, List<ConnectionFolder>>{};
-    for (final f in app.folders) {
+    for (final f in folders) {
       final parent = folderIds.contains(f.parentId) ? f.parentId : null;
       childFolders.putIfAbsent(parent, () => []).add(f);
     }
@@ -802,11 +801,17 @@ class _McpConnectionPickerState extends State<_McpConnectionPicker> {
       addConnection(c, 0);
     }
 
-    final total = app.connections.where((c) => c.protocol == ConnectionProtocol.ssh).length;
-    final allowedCount = gateway.allowedConnections.length;
+    final offered = connections.where((c) => c.protocol == ConnectionProtocol.ssh);
+    final total = offered.length;
+    final allowedCount = offered.where((c) => gateway.isAllowed(c.id)).length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (workspace != null)
+          WorkspaceSelect(
+            value: workspace,
+            onChanged: (w) => setState(() => _workspace = w),
+          ),
         Row(
           children: [
             Expanded(

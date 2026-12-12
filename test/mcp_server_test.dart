@@ -904,7 +904,7 @@ void main() {
         ChangeNotifierProvider<AppState>.value(value: app),
         ChangeNotifierProvider<McpServer>.value(value: server),
       ],
-      child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.privacy)),
+      child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.mcp)),
     ));
     await tester.pumpAndSettle();
     expect(find.text('Allow MCP access'), findsOneWidget);
@@ -984,7 +984,7 @@ void main() {
         ChangeNotifierProvider<AppState>.value(value: app),
         ChangeNotifierProvider<McpServer>.value(value: server),
       ],
-      child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.privacy)),
+      child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.mcp)),
     ));
     await tester.pumpAndSettle();
 
@@ -998,9 +998,17 @@ void main() {
     await tester.runAsync(() => server.start(testToken: 'd' * 64));
     await tester.pumpAndSettle();
     final original = server.url!;
+    // The button itself says so, not a bar at the bottom of the window.
+    final width = tester.getSize(find.ancestor(of: copy, matching: find.byType(OutlinedButton))).width;
     await tester.tap(copy);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(clipboard, original);
+    expect(copy, findsNothing);
+    expect(tester.getSize(find.ancestor(of: find.text('Copied'), matching: find.byType(OutlinedButton))).width, width);
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+    expect(copy, findsOneWidget);
 
     await tester.tap(codex);
     await tester.pumpAndSettle();
@@ -1018,6 +1026,9 @@ void main() {
     await tester.tap(find.text('Copy command'));
     await tester.pumpAndSettle();
     expect(clipboard, commands.last.join(' '));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
 
     claudeInstalled = true;
     await tester.tap(claude);
@@ -1043,7 +1054,7 @@ void main() {
         ChangeNotifierProvider<AppState>.value(value: app),
         ChangeNotifierProvider<McpServer>.value(value: server),
       ],
-      child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.privacy)),
+      child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.mcp)),
     ));
     await tester.pumpAndSettle();
     final before = server.url!;
@@ -1096,7 +1107,7 @@ void main() {
         ChangeNotifierProvider<AppState>.value(value: app),
         ChangeNotifierProvider<McpServer>.value(value: server),
       ],
-      child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.privacy)),
+      child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.mcp)),
     ));
     await tester.pumpAndSettle();
 

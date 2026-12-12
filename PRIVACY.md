@@ -17,15 +17,15 @@ folders and passwords stay only on your computer.
 
 ### Optional sign-in and sync
 If you sign in (with Google or GitHub), CommandS copies your folders, connections,
-layouts, credential profiles and passwords to your account so your other
-computers get the same data. Your computer keeps its own full copy.
+layouts, credential profiles, passwords and settings to your account so your
+other computers get the same data. Your computer keeps its own full copy.
 
 - **With end-to-end encryption on**, everything is encrypted on your computer
   with your sync key before it is sent. We cannot read it. Without the key,
   the data cannot be opened, so keep the key safe.
 - **With end-to-end encryption off**, passwords are stored encrypted on the
-  server, and the other connection details are stored as they are.
-- SSH key files and key-vault entries are never synced.
+  server, and the other connection details and settings are stored as they are.
+- SSH key files, key-vault entries and the MCP address are never synced.
 - From your Google or GitHub account we receive only your email address,
   account id and public profile name, used to sign you in.
 
@@ -59,7 +59,7 @@ klasörlerin ve şifrelerin sadece bilgisayarında kalır.
 
 ### İsteğe bağlı giriş ve senkron
 Giriş yaparsan (Google ya da GitHub ile), CommandS klasörlerini, bağlantılarını,
-yerleşimlerini, kimlik profillerini ve şifrelerini hesabına kopyalar. Böylece
+yerleşimlerini, kimlik profillerini, şifrelerini ve ayarlarını hesabına kopyalar. Böylece
 diğer bilgisayarların aynı verilere sahip olur. Bilgisayarın kendi tam
 kopyasını korur.
 
@@ -67,8 +67,8 @@ kopyasını korur.
   senkron anahtarınla şifrelenir. Biz okuyamayız. Anahtar olmadan veriler
   açılamaz, bu yüzden anahtarı güvenli bir yerde sakla.
 - **Uçtan uca şifreleme kapalıyken**, şifreler sunucuda şifreli saklanır,
-  diğer bağlantı bilgileri olduğu gibi saklanır.
-- SSH anahtar dosyaları ve anahtar kasası kayıtları hiçbir zaman senkronlanmaz.
+  diğer bağlantı bilgileri ve ayarlar olduğu gibi saklanır.
+- SSH anahtar dosyaları, anahtar kasası kayıtları ve MCP adresi hiçbir zaman senkronlanmaz.
 - Google ya da GitHub hesabından sadece e-posta adresini, hesap kimliğini
   ve herkese açık profil adını alırız; bunları giriş için kullanırız.
 

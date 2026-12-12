@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../models/models.dart';
+import '../services/sync/sync_merge.dart' show SyncData;
+import '../services/workspace_store.dart';
 import 'app_dialog.dart';
+import 'workspace_switcher.dart';
 import '../l10n/strings.dart';
 
 class SelectionResult {
-  SelectionResult({required this.connectionIds, required this.passwordIds});
+  SelectionResult({required this.connectionIds, required this.passwordIds, this.workspace});
+  final Workspace? workspace;
   final Set<String> connectionIds;
   final Set<String> passwordIds; // subset of connectionIds whose password should travel too
 }
@@ -15,6 +19,9 @@ class SelectionResult {
 /// parsed entries actually get added), instead of silently taking
 /// everything. Every row starts checked; per-connection password toggles
 /// only appear where a password actually exists to include.
+///
+/// With [workspace] the user also picks a workspace, starting there: the one
+/// to import into or, with [listsOf], the one whose items are shown.
 Future<SelectionResult?> showSelectionTreeDialog(
   BuildContext context, {
   required String title,
@@ -22,6 +29,9 @@ Future<SelectionResult?> showSelectionTreeDialog(
   required List<SavedConnection> connections,
   bool showPasswordToggle = false,
   bool passwordsIncludedAtFirst = true,
+  Workspace? workspace,
+  String? workspaceLabel,
+  SyncData Function(Workspace)? listsOf,
 }) {
   return showDialog<SelectionResult>(
     context: context,
@@ -31,6 +41,9 @@ Future<SelectionResult?> showSelectionTreeDialog(
       connections: connections,
       showPasswordToggle: showPasswordToggle,
       passwordsIncludedAtFirst: passwordsIncludedAtFirst,
+      workspace: workspace,
+      workspaceLabel: workspaceLabel,
+      listsOf: listsOf,
     ),
   );
 }
@@ -50,12 +63,18 @@ class _SelectionTreeDialog extends StatefulWidget {
     required this.connections,
     required this.showPasswordToggle,
     required this.passwordsIncludedAtFirst,
+    this.workspace,
+    this.workspaceLabel,
+    this.listsOf,
   });
   final String title;
   final List<ConnectionFolder> folders;
   final List<SavedConnection> connections;
   final bool showPasswordToggle;
   final bool passwordsIncludedAtFirst;
+  final Workspace? workspace;
+  final String? workspaceLabel;
+  final SyncData Function(Workspace)? listsOf;
 
   @override
   State<_SelectionTreeDialog> createState() => _SelectionTreeDialogState();
@@ -65,22 +84,39 @@ class _SelectionTreeDialogState extends State<_SelectionTreeDialog> {
   late Set<String> _checkedConnections;
   late Set<String> _checkedPasswords;
 
+  late Workspace? _workspace = widget.workspace;
+  late List<ConnectionFolder> _folders = widget.folders;
+  late List<SavedConnection> _connections = widget.connections;
+
   @override
   void initState() {
     super.initState();
-    _checkedConnections = widget.connections.map((c) => c.id).toSet();
+    _checkAll();
+  }
+
+  void _pickWorkspace(Workspace w) => setState(() {
+        _workspace = w;
+        final lists = widget.listsOf?.call(w);
+        if (lists == null) return;
+        _folders = lists.folders;
+        _connections = lists.connections;
+        _checkAll();
+      });
+
+  void _checkAll() {
+    _checkedConnections = _connections.map((c) => c.id).toSet();
     _checkedPasswords = widget.passwordsIncludedAtFirst
-        ? widget.connections.where(hasCredentials).map((c) => c.id).toSet()
+        ? _connections.where(hasCredentials).map((c) => c.id).toSet()
         : <String>{};
   }
 
   List<_Row> _rows() {
     final rows = <_Row>[];
     List<ConnectionFolder> foldersUnder(String? parentId) =>
-        widget.folders.where((f) => f.parentId == parentId).toList()
+        _folders.where((f) => f.parentId == parentId).toList()
           ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     List<SavedConnection> connectionsUnder(String? folderId) =>
-        widget.connections.where((c) => c.folderId == folderId).toList()
+        _connections.where((c) => c.folderId == folderId).toList()
           ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
     void walk(String? parentId, int depth) {
@@ -101,8 +137,8 @@ class _SelectionTreeDialogState extends State<_SelectionTreeDialog> {
   }
 
   List<String> _descendantConnectionIds(String folderId) {
-    final childFolderIds = widget.folders.where((f) => f.parentId == folderId).map((f) => f.id).toList();
-    final direct = widget.connections.where((c) => c.folderId == folderId).map((c) => c.id);
+    final childFolderIds = _folders.where((f) => f.parentId == folderId).map((f) => f.id).toList();
+    final direct = _connections.where((c) => c.folderId == folderId).map((c) => c.id);
     return [...direct, for (final cf in childFolderIds) ..._descendantConnectionIds(cf)];
   }
 
@@ -140,10 +176,12 @@ class _SelectionTreeDialogState extends State<_SelectionTreeDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_workspace case final w?)
+            WorkspaceSelect(value: w, label: widget.workspaceLabel, onChanged: _pickWorkspace),
           Text(
             tr('{n} of {total} selected', {
               'n': _checkedConnections.length,
-              'total': widget.connections.length,
+              'total': _connections.length,
             }),
             style: TextStyle(fontSize: 12, color: Theme.of(context).textTheme.bodySmall?.color),
           ),
@@ -233,7 +271,7 @@ class _SelectionTreeDialogState extends State<_SelectionTreeDialog> {
               ? null
               : () => Navigator.pop(
                   context,
-                  SelectionResult(connectionIds: _checkedConnections, passwordIds: _checkedPasswords),
+                  SelectionResult(connectionIds: _checkedConnections, passwordIds: _checkedPasswords, workspace: _workspace),
                 ),
           child: Text(tr('Confirm ({n})', {'n': _checkedConnections.length})),
         ),

@@ -116,12 +116,20 @@ class CommandSApp extends StatelessWidget {
         lazy: false,
         create: (context) {
           final gateway = AppMcpGateway(
-            context.read<AppState>(),
+            app,
             approve: (approval) => askMcpApproval(_navigatorKey, approval),
             approveCatalog: (approval) => askMcpCatalogApproval(_navigatorKey, approval),
           );
           final server = McpServer(gateway);
           unawaited(gateway.load().then((_) => server.restore()));
+          app.onSettingsSynced = () async {
+            await gateway.load();
+            await server.followSaved();
+          };
+          if (app.sync case final sync?) {
+            gateway.addListener(sync.settingsChanged);
+            server.addListener(sync.settingsChanged);
+          }
           return server;
         },
         child: SystemBrightnessWatcher(

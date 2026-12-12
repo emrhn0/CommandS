@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../password_vault.dart';
 import '../workspace_store.dart';
+import 'settings_sync.dart';
 import 'sync_crypto.dart';
 import 'sync_merge.dart';
 
@@ -45,7 +46,8 @@ class WorkspacesUnavailable implements Exception {}
 /// The server, as sync needs it. The real one is Supabase
 /// (supabase_backend.dart); tests use one in memory.
 abstract class SyncBackend {
-  /// The `workspace` the rows describing the workspaces themselves are in.
+  /// The `workspace` the rows describing the workspaces themselves are in,
+  /// and the account's settings.
   static const registry = '_';
 
   /// The account: a Google and a GitHub sign-in are two, even with one email.
@@ -96,6 +98,7 @@ class SyncHost {
     required this.loadFailed,
     required this.backUp,
     this.workspaces,
+    this.settingsApplied,
   });
 
   final SyncData Function() read;
@@ -109,6 +112,9 @@ class SyncHost {
 
   /// Without it there is one list, the account's first workspace.
   final WorkspaceStore? workspaces;
+
+  /// Stored settings were replaced by the account's: they take effect now.
+  final Future<void> Function()? settingsApplied;
 }
 
 enum SyncStatus { signedOut, signingIn, syncing, upToDate, offline, needsKey, confirmDeletes, storageError }
@@ -219,6 +225,7 @@ class SyncService extends ChangeNotifier {
   /// Stops syncing. Everything saved on this computer stays.
   Future<void> signOut() async {
     _timer?.cancel();
+    _settingsTimer?.cancel();
     await _changes?.cancel();
     _changes = null;
     try {
@@ -235,6 +242,20 @@ class SyncService extends ChangeNotifier {
     if (_applying || _deleting || !signedIn) return;
     _timer?.cancel();
     _timer = Timer(debounce, () => unawaited(sync()));
+  }
+
+  Timer? _settingsTimer;
+
+  /// A setting may have changed: called often, so it looks only now and then
+  /// and syncs only if one did.
+  void settingsChanged() {
+    if (_applying || _deleting || !signedIn || _noWorkspaces || (_settingsTimer?.isActive ?? false)) return;
+    _settingsTimer = Timer(debounce, () async {
+      final uid = backend.userId;
+      if (uid == null || _opened != uid) return;
+      final prefs = await SharedPreferences.getInstance();
+      if (SettingsMerge.changed(prefs, _settingIds(uid), _settingsState(prefs, uid))) localChanged();
+    });
   }
 
   /// Sends what is waiting before the workspace changes. Not for long: what
@@ -477,6 +498,7 @@ class SyncService extends ChangeNotifier {
   Future<void> _syncWorkspaces(WorkspaceStore store, String uid, SyncKey? key) async {
     String bound(String id) => '$uid:$_workspaceKind:$id';
     final remote = <String, RemoteWorkspace>{};
+    final settings = <RemoteRow>[];
     var available = true;
     try {
       for (final r in store.removals.where((r) => r.account == uid).toList()) {
@@ -484,6 +506,7 @@ class SyncService extends ChangeNotifier {
         await store.removalDone(r);
       }
       for (final r in await backend.pull(null, workspace: SyncBackend.registry)) {
+        if (r.kind == _settingKind && !r.deleted) settings.add(r);
         if (r.kind != _workspaceKind) continue;
         String? look;
         try {
@@ -513,17 +536,99 @@ class SyncService extends ChangeNotifier {
       for (final w in store.all)
         if (w.account == uid && w.look != w.synced) w.remote: w.look,
     };
-    if (!available || looks.isEmpty) return;
-    await backend.push([
-      for (final MapEntry(key: id, value: look) in looks.entries)
-        RemoteRow(
-          kind: _workspaceKind,
-          id: id,
-          payload: e2e && key != null ? key.seal(look, bound(id)) : look,
-          encrypted: e2e && key != null,
-        ),
-    ], workspace: SyncBackend.registry);
-    await store.sent(uid, looks);
+    if (!available) return;
+    if (looks.isNotEmpty) {
+      await backend.push([
+        for (final MapEntry(key: id, value: look) in looks.entries)
+          RemoteRow(
+            kind: _workspaceKind,
+            id: id,
+            payload: e2e && key != null ? key.seal(look, bound(id)) : look,
+            encrypted: e2e && key != null,
+          ),
+      ], workspace: SyncBackend.registry);
+      await store.sent(uid, looks);
+    }
+    await _syncSettings(store, uid, key, settings);
+  }
+
+  static const _settingKind = 'setting';
+
+  /// The server takes 200000 characters a row, and sealing adds a third.
+  static const _settingLimit = 140000;
+
+  String _settingsKey(String uid) => '${prefsPrefix}settings.$uid';
+
+  Iterable<String> _settingIds(String uid) {
+    final open = _remote(uid);
+    return [...syncedSettings.keys, if (open != null) favoritesOf(open)];
+  }
+
+  Map<String, List<String>> _settingsState(SharedPreferences prefs, String uid) {
+    try {
+      final j = jsonDecode(prefs.getString(_settingsKey(uid)) ?? '{}') as Map<String, dynamic>;
+      return {for (final e in j.entries) e.key: (e.value as List).cast<String>()};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /// The account's settings, kept beside the list of workspaces: versions
+  /// before v1.11.0 skip them there.
+  Future<void> _syncSettings(WorkspaceStore store, String uid, SyncKey? key, List<RemoteRow> rows) async {
+    String bound(String id) => '$uid:$_settingKind:$id';
+    final remote = <String, String>{};
+    final unreadable = <String>{};
+    for (final r in rows) {
+      try {
+        remote[r.id] = r.encrypted ? key!.open(r.payload, bound(r.id)) : r.payload;
+      } catch (e) {
+        debugPrint('A synced setting could not be read: ${e.runtimeType}');
+        unreadable.add(r.id);
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    late SettingsMerge merge;
+    _applying = true;
+    try {
+      // The starred connections are those of the open workspace.
+      if (!await store.whileOpen(store.current.id, () async {
+        final ids = _settingIds(uid).where((id) => !unreadable.contains(id));
+        merge = await SettingsMerge.run(prefs, ids, remote, _settingsState(prefs, uid));
+        if (merge.applied) await host.settingsApplied?.call();
+      })) {
+        _again = true;
+        return;
+      }
+    } finally {
+      _applying = false;
+    }
+    final send = {
+      // Stored in the form the account no longer uses (plain or sealed).
+      for (final r in rows)
+        if (r.encrypted != e2e) r.id: ?remote[r.id],
+      ...merge.send,
+    };
+    // shortcut: a setting over the server's limit stays on this computer,
+    // until it is split over several rows.
+    for (final id in [for (final e in send.entries) if (e.value.length > _settingLimit) e.key]) {
+      send.remove(id);
+      final theirs = remote[id];
+      merge.state[id]?.first = theirs == null ? '' : SettingsMerge.print(theirs);
+    }
+    if (backend.userId != uid) return;
+    if (send.isNotEmpty) {
+      await backend.push([
+        for (final MapEntry(key: id, :value) in send.entries)
+          RemoteRow(
+            kind: _settingKind,
+            id: id,
+            payload: e2e && key != null ? key.seal(value, bound(id)) : value,
+            encrypted: e2e && key != null,
+          ),
+      ], workspace: SyncBackend.registry);
+    }
+    await prefs.setString(_settingsKey(uid), jsonEncode(merge.state));
   }
 
   /// Stores what is on the server in the form the account uses now, after
@@ -656,6 +761,7 @@ class SyncService extends ChangeNotifier {
       }
       await prefs.remove('$_kKeyPrefix$uid');
       await prefs.remove('$_kResealPrefix$uid');
+      await prefs.remove(_settingsKey(uid));
       await host.workspaces?.accountDeleted(uid);
       await signOut();
     } finally {
@@ -760,6 +866,7 @@ class SyncService extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    _settingsTimer?.cancel();
     _changes?.cancel();
     super.dispose();
   }

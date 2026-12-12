@@ -145,8 +145,15 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
     await prefs.setString(_allowedKey, jsonEncode(_allowed));
   }
 
+  /// The connections of every workspace, whichever is in use. One imported
+  /// into two workspaces has the same id in both and counts once.
+  List<SavedConnection> get _saved {
+    final seen = <String>{};
+    return [for (final l in app.allLists) for (final c in l.connections) if (seen.add(c.id)) c];
+  }
+
   /// Allowed SSH connections that still exist.
-  Iterable<SavedConnection> get allowedConnections => app.connections.where(
+  Iterable<SavedConnection> get allowedConnections => _saved.where(
     (c) => c.protocol == ConnectionProtocol.ssh && isAllowed(c.id),
   );
 
@@ -288,7 +295,7 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
     if (!session.isOpen) {
       throw StateError('Session is closed.');
     }
-    final connection = app.connections.firstWhere((c) => c.id == session.connectionId);
+    final connection = _saved.firstWhere((c) => c.id == session.connectionId);
     final mode = commandMode;
     if (mode == McpCommandMode.none) {
       throw StateError('The user does not allow agents to send commands.');
@@ -317,14 +324,10 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
   @override
   Map<String, Object?> readOutput(String sessionId, int cursor) {
     final session = _session(sessionId);
-    final index = app.connections.indexWhere(
-      (c) => c.id == session.connectionId,
-    );
+    final connection = _saved.where((c) => c.id == session.connectionId).firstOrNull;
     return {
       ...session.read(cursor),
-      'device_type': index < 0
-          ? 'Unknown'
-          : app.connections[index].device?.label ?? 'Unknown',
+      'device_type': connection?.device?.label ?? 'Unknown',
     };
   }
 
@@ -449,6 +452,13 @@ class McpServer extends ChangeNotifier {
       notifyListeners();
     }
   });
+
+  /// Another computer of the account turned access on or off. The address
+  /// stays this computer's own.
+  Future<void> followSaved() async {
+    final on = (await SharedPreferences.getInstance()).getBool(_enabledKey) ?? false;
+    if (on != enabled) await (on ? start() : stop());
+  }
 
   void _loadPort(SharedPreferences prefs) {
     final saved = prefs.get(_portKey);

@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:commands/models/models.dart';
 import 'package:commands/providers/app_state.dart';
 import 'package:commands/services/backup_service.dart';
+import 'package:commands/services/mcp_server.dart';
 import 'package:commands/services/password_vault.dart';
 import 'package:commands/services/sync/sync_service.dart';
 import 'package:commands/services/workspace_store.dart';
 import 'package:commands/theme/app_theme.dart';
+import 'package:commands/widgets/import_export_dialog.dart';
 import 'package:commands/widgets/workspace_switcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -421,6 +423,68 @@ void main() {
     for (final rows in [server.rows, ...server.workspaceRows.values]) {
       expect(rows.values.where((r) => r.deleted), isEmpty);
     }
+  });
+
+  test('an agent may use an allowed connection of a workspace that is not open', () async {
+    await twoWorkspaces();
+    await a.run(server, (app) async {
+      await _open(app, 'WORK');
+      final mcp = AppMcpGateway(app);
+      await mcp.setAllowedAll(['w1', 'p1'], true);
+      expect(mcp.listConnections().map((c) => c['name']).toSet(), {'DEVICE-w1', 'DEVICE-p1'});
+      final work = app.listsOf(app.workspaces.visible.firstWhere((w) => w.name == 'WORK'));
+      final personal = app.listsOf(app.workspaces.visible.firstWhere((w) => w.name == 'PERSONAL'));
+      expect((work.connections.single.id, personal.connections.single.id), ('w1', 'p1'));
+      expect(personal.connections.single.password, 'example-pass-2');
+      // Exported from there, without opening it.
+      final exported = app.exportAll(from: personal, connectionIds: {'p1'}, passwordIds: {});
+      expect(exported, contains('198.51.100.7'));
+      expect(exported, isNot(contains('DEVICE-w1')));
+      expect(exported, isNot(contains('example-pass-2')));
+      await _open(app, 'PERSONAL');
+      expect(mcp.allowedConnections, hasLength(2));
+      mcp.dispose();
+    });
+  });
+
+  testWidgets('the export picks a workspace first, then shows what is in it', (tester) async {
+    await tester.runAsync(twoWorkspaces);
+    // A computer that has only opened WORK: PERSONAL is still on the server.
+    late AppState app;
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({});
+      app = AppState(syncBackend: FakeBackend(server, signedInAs: 'user-1'));
+      await app.ready;
+      await app.sync!.sync();
+    });
+    addTearDown(app.dispose);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(onPressed: () => showExportDialog(context), child: const Text('open')),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('DEVICE-w1'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('workspace-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PERSONAL').last);
+    for (var i = 0; i < 40 && find.textContaining('DEVICE-p1').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining('DEVICE-p1'), findsOneWidget);
+    expect(find.textContaining('DEVICE-w1'), findsNothing);
+    expect(find.text('1 of 1 selected'), findsOneWidget);
+    expect(app.workspaces.current.name, 'WORK');
+    await tester.runAsync(app.sync!.signOut);
   });
 
   testWidgets('the sidebar shows the workspace, switches it and makes new ones', (tester) async {

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
@@ -11,6 +10,7 @@ import '../services/sync/sync_service.dart';
 import '../theme/app_mark.dart';
 import '../theme/app_theme.dart';
 import 'app_dialog.dart';
+import 'copy_button.dart';
 import 'custom_title_bar.dart';
 
 /// The account button beside Settings at the foot of the sidebar: the user's initial once
@@ -201,7 +201,7 @@ class _AccountCardState extends State<AccountCard> {
             ],
           ),
           actions: [
-            _CopyButton(text: key.display),
+            CopyButton(key: const Key('sync-key-copy'), text: key.display),
             ElevatedButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(tr('Done'))),
           ],
         ),
@@ -766,35 +766,5 @@ class _ProviderButton extends StatelessWidget {
             ],
           ),
         ),
-      );
-}
-
-/// Copies [text], then says so on the button for a moment.
-class _CopyButton extends StatefulWidget {
-  const _CopyButton({required this.text});
-
-  final String text;
-
-  @override
-  State<_CopyButton> createState() => _CopyButtonState();
-}
-
-class _CopyButtonState extends State<_CopyButton> {
-  bool _copied = false;
-
-  Future<void> _copy() async {
-    await Clipboard.setData(ClipboardData(text: widget.text));
-    if (!mounted) return;
-    setState(() => _copied = true);
-    await Future<void>.delayed(const Duration(seconds: 2));
-    if (mounted) setState(() => _copied = false);
-  }
-
-  @override
-  Widget build(BuildContext context) => TextButton.icon(
-        key: const Key('sync-key-copy'),
-        onPressed: _copy,
-        icon: Icon(_copied ? Icons.check : Icons.copy, size: 16, color: _copied ? const Color(0xFF3FB950) : null),
-        label: Text(_copied ? tr('Copied') : tr('Copy')),
       );
 }

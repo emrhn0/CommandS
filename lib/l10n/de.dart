@@ -826,4 +826,6 @@ const german = <String, String>{
   'Orange': 'Orange',
   'Pink': 'Rosa',
   'Yellow': 'Gelb',
+  'Export from': 'Exportieren aus',
+  'Import into': 'Importieren in',
 };
