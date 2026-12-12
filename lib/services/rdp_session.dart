@@ -31,13 +31,16 @@ import 'session_controller.dart';
 ///     rather than a stretched copy of the resolution negotiated at connect
 ///     time. The manual "reconnect to fit" button only survives as a fallback
 ///     for servers older than 2012 R2, which have no dynamic resolution.
-/// The domain sent to the control. Left empty, the control picks a domain of
-/// its own and a local account fails; `.` means this PC, as `.\user` does in
-/// mstsc. A user written as `DOMAIN\user` or `user@domain` keeps its own.
-String rdpDomain(String? domain, String username) {
+/// The ActiveX control uses separate UserName and Domain properties for
+/// automatic logon. Extract a Windows account prefix when Domain is blank.
+({String username, String domain}) rdpAccount(String? domain, String username) {
   final d = domain?.trim() ?? '';
-  if (d.isNotEmpty || username.contains(r'\') || username.contains('@')) return d;
-  return '.';
+  if (d.isNotEmpty) return (username: username, domain: d);
+  final separator = username.indexOf(r'\');
+  if (separator > 0 && separator < username.length - 1 && separator == username.lastIndexOf(r'\')) {
+    return (username: username.substring(separator + 1), domain: username.substring(0, separator));
+  }
+  return (username: username, domain: separator >= 0 || username.contains('@') ? '' : '.');
 }
 
 class RdpSessionController implements SessionController {
@@ -134,12 +137,13 @@ class RdpSessionController implements SessionController {
       RdpChannel.instance.register(id, _onNativeEvent, frame: frozenFrame);
       // The window starts hidden: shown only if its pane is on screen now.
       await RdpChannel.instance.setVisible(id, _active);
+      final account = rdpAccount(conn.domain, conn.username);
       _dynamicResolution = await RdpChannel.instance.connect(
         id: id,
         host: conn.host,
         port: _port,
-        username: conn.username,
-        domain: rdpDomain(conn.domain, conn.username),
+        username: account.username,
+        domain: account.domain,
         password: conn.rememberPassword ? conn.password : '',
         width: physical.width,
         height: physical.height,
