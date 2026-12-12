@@ -774,13 +774,16 @@ const turkish = <String, String>{
   'Waiting for you': 'Senin kararını bekliyor',
   'Your connections, everywhere': 'Bağlantıların her yerde',
   'Delete your account?': 'Hesabın silinsin mi?',
-  'Your account and everything synced with it are deleted from the server. Everything on this computer stays. Sign in again to confirm.': 'Hesabın ve senkronlanan her şey sunucudan silinir. Bu bilgisayardaki her şey yerinde kalır. Onaylamak için yeniden giriş yap.',
+  'Your account and everything synced with it are deleted from the server. Your workspaces stay on this computer and no longer sync. Sign in again to confirm.': 'Hesabın ve senkronlanan her şey sunucudan silinir. Workspace\'lerin bu bilgisayarda kalır, artık senkron olmaz. Onaylamak için yeniden giriş yap.',
   'Delete account': 'Hesabı sil',
-  'Your account was deleted. Everything on this computer stays.': 'Hesabın silindi. Bu bilgisayardaki her şey yerinde kalır.',
+  'Your account was deleted. Your workspaces are now only on this computer.': 'Hesabın silindi. Workspace\'lerin artık sadece bu bilgisayarda.',
+  'The account was not deleted. Check your connection and try again.': 'Hesap silinmedi. Bağlantına bakıp yeniden dene.',
+  'This workspace could not be brought to this computer, so nothing changed. Check your connection and try again.': 'Bu workspace bu bilgisayara indirilemedi, hiçbir şey değişmedi. Bağlantına bakıp yeniden dene.',
   'The account was not deleted. Sign in again with the same account.': 'Hesap silinmedi. Aynı hesapla yeniden giriş yap.',
   'Sign in with GitHub': 'GitHub ile giriş yap',
 
   // Workspaces.
+  'Not synced yet: waiting for the server': 'Henüz senkron değil, sunucu bekleniyor',
   'My workspace': 'Ana workspace',
   'Only on this computer': 'Sadece bu bilgisayarda',
   'Signed out, not syncing': 'Oturum kapalı, senkron değil',

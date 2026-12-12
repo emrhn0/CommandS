@@ -152,6 +152,8 @@ Do not "simplify" these without reading why.
     state is dropped, or missing items would be sent as deletions.
   - A remote id is never used twice: a removed workspace leaves a marker that
     tells the other computers to keep their copy or drop it.
+  - Only the workspace in use is synced. Before the server's copy goes
+    (account deleted, or kept only here), the items are fetched first.
 - **Updates are checked every minute from the releases feed**
   (`releases.atom`), not the API. Unauthenticated API calls are limited to 60
   an hour per network, which an office checking that often would use up; the

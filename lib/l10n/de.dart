@@ -780,13 +780,16 @@ const german = <String, String>{
   'Waiting for you': 'Wartet auf dich',
   'Your connections, everywhere': 'Deine Verbindungen, überall',
   'Delete your account?': 'Konto löschen?',
-  'Your account and everything synced with it are deleted from the server. Everything on this computer stays. Sign in again to confirm.': 'Dein Konto und alles damit Synchronisierte werden vom Server gelöscht. Alles auf diesem Computer bleibt. Melde dich zur Bestätigung erneut an.',
+  'Your account and everything synced with it are deleted from the server. Your workspaces stay on this computer and no longer sync. Sign in again to confirm.': 'Dein Konto und alles damit Synchronisierte werden vom Server gelöscht. Deine Arbeitsbereiche bleiben auf diesem Computer und werden nicht mehr synchronisiert. Melde dich zur Bestätigung erneut an.',
   'Delete account': 'Konto löschen',
-  'Your account was deleted. Everything on this computer stays.': 'Dein Konto wurde gelöscht. Alles auf diesem Computer bleibt.',
+  'Your account was deleted. Your workspaces are now only on this computer.': 'Dein Konto wurde gelöscht. Deine Arbeitsbereiche sind jetzt nur noch auf diesem Computer.',
+  'The account was not deleted. Check your connection and try again.': 'Das Konto wurde nicht gelöscht. Prüfe deine Verbindung und versuche es erneut.',
+  'This workspace could not be brought to this computer, so nothing changed. Check your connection and try again.': 'Dieser Arbeitsbereich konnte nicht auf diesen Computer geholt werden, nichts wurde geändert. Prüfe deine Verbindung und versuche es erneut.',
   'The account was not deleted. Sign in again with the same account.': 'Das Konto wurde nicht gelöscht. Melde dich erneut mit demselben Konto an.',
   'Sign in with GitHub': 'Mit GitHub anmelden',
 
   // Workspaces.
+  'Not synced yet: waiting for the server': 'Noch nicht synchronisiert: wartet auf den Server',
   'My workspace': 'Mein Arbeitsbereich',
   'Only on this computer': 'Nur auf diesem Computer',
   'Signed out, not syncing': 'Abgemeldet, keine Synchronisierung',

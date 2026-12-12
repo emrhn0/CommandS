@@ -60,11 +60,16 @@ class WorkspaceTile extends StatelessWidget {
 }
 
 /// Where a workspace is kept and, for the one in use, how its sync is going.
-String _whereText(AppState app, Workspace w) {
+String workspaceStatus(AppState app, Workspace w) {
   final sync = app.sync;
   if (w.account == null || (!w.attached && !(sync?.signedIn ?? false))) return tr('Only on this computer');
   if (sync == null || !sync.signedIn) return tr('Signed out, not syncing');
-  if (w != app.workspaces.current) return tr('Synced with your account');
+  if (sync.waitsForServer(w)) return tr('Not synced yet: waiting for the server');
+  if (w != app.workspaces.current) {
+    // Offline is offline for all of them, unless only the open one waits.
+    final offline = sync.shownStatus == SyncStatus.offline && !sync.waitsForServer(app.workspaces.current);
+    return offline ? tr('Offline') : tr('Synced with your account');
+  }
   return switch (sync.shownStatus) {
     SyncStatus.upToDate => tr('Synced, up to date'),
     SyncStatus.offline => tr('Offline'),
@@ -100,7 +105,7 @@ class _WorkspaceSwitcherState extends State<WorkspaceSwitcher> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12.5, height: 1.25, fontWeight: FontWeight.w600, color: palette.text)),
-          Text(_whereText(app, w),
+          Text(workspaceStatus(app, w),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11, height: 1.25, fontWeight: FontWeight.w400, color: palette.textDim)),
@@ -331,6 +336,11 @@ class _WorkspaceDialogState extends State<WorkspaceDialog> {
         );
       }
       if (mounted) Navigator.pop(context);
+    } on StateError {
+      if (mounted) {
+        setState(() => _error = tr('This workspace could not be brought to this computer, so nothing changed. '
+            'Check your connection and try again.'));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -462,7 +472,7 @@ class _WorkspaceDialogState extends State<WorkspaceDialog> {
                   controller: _name,
                   autofocus: w == null,
                   maxLength: 40,
-                  decoration: InputDecoration(isDense: true, counterText: '', errorText: _error),
+                  decoration: InputDecoration(isDense: true, counterText: '', errorText: _error, errorMaxLines: 4),
                   onChanged: (_) {
                     if (_error != null) setState(() => _error = null);
                   },

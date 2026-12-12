@@ -274,7 +274,7 @@ class _AccountCardState extends State<AccountCard> {
         width: 440,
         body: Text(
           tr('Your account and everything synced with it are deleted from the server. '
-              'Everything on this computer stays. Sign in again to confirm.'),
+              'Your workspaces stay on this computer and no longer sync. Sign in again to confirm.'),
           style: const TextStyle(fontSize: 13, height: 1.45),
         ),
         actions: [
@@ -290,11 +290,21 @@ class _AccountCardState extends State<AccountCard> {
     if (ok != true || !mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     var deleted = false;
-    await _run(() async => deleted = await sync.deleteAccount());
+    var reached = true;
+    await _run(() async {
+      try {
+        deleted = await sync.deleteAccount();
+      } catch (e) {
+        debugPrint('The account was not deleted: ${e.runtimeType}');
+        reached = false;
+      }
+    });
     messenger?.showSnackBar(SnackBar(
       content: Text(deleted
-          ? tr('Your account was deleted. Everything on this computer stays.')
-          : tr('The account was not deleted. Sign in again with the same account.')),
+          ? tr('Your account was deleted. Your workspaces are now only on this computer.')
+          : !reached
+              ? tr('The account was not deleted. Check your connection and try again.')
+              : tr('The account was not deleted. Sign in again with the same account.')),
     ));
   }
 

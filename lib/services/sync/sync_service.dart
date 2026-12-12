@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -169,6 +170,14 @@ class SyncService extends ChangeNotifier {
   bool _again = false;
   bool _applying = false;
 
+  /// The account is being deleted: nothing may be sent back to the server.
+  bool _deleting = false;
+
+  /// The server has no table for workspaces yet: only the first one syncs.
+  bool _noWorkspaces = false;
+  bool waitsForServer(Workspace w) =>
+      _noWorkspaces && signedIn && w.account == backend.userId && w.remote != WorkspaceStore.main;
+
   /// What to show: a sync running in the background keeps the last outcome
   /// on screen, so the panel and the dot do not flicker with every round.
   SyncStatus get shownStatus => status == SyncStatus.syncing ? _settled ?? status : status;
@@ -223,7 +232,7 @@ class SyncService extends ChangeNotifier {
 
   /// Something was saved here, or another device changed something.
   void localChanged() {
-    if (_applying || !signedIn) return;
+    if (_applying || _deleting || !signedIn) return;
     _timer?.cancel();
     _timer = Timer(debounce, () => unawaited(sync()));
   }
@@ -245,7 +254,7 @@ class SyncService extends ChangeNotifier {
 
   /// One sync round now; another follows if anything changes meanwhile.
   Future<void> sync({bool allowDeletes = false}) async {
-    if (!signedIn) return;
+    if (!signedIn || _deleting) return;
     if (_running) {
       _again = true;
       return;
@@ -267,6 +276,61 @@ class SyncService extends ChangeNotifier {
     }
     // Asked for while a round was failing, say by a sign-in.
     if (_again && signedIn) await sync();
+  }
+
+  /// Waits until nothing is being synced any more.
+  Future<void> _settle() async {
+    await sync();
+    while (_running) {
+      await _rounds?.future;
+    }
+  }
+
+  /// Brings the items of [which] to this computer, opening one after another:
+  /// only the workspace in use is synced. False if one could not be.
+  Future<bool> _fetch(List<Workspace> which) async {
+    final store = host.workspaces!;
+    final back = store.current.id;
+    var ok = true;
+    try {
+      for (final w in which) {
+        await store.switchTo(w.id);
+        await _settle();
+        // Without its key or its table on the server there is nothing to get.
+        ok = ok &&
+            (waitsForServer(w) ||
+                const {SyncStatus.upToDate, SyncStatus.confirmDeletes, SyncStatus.needsKey}.contains(status));
+      }
+    } finally {
+      await store.switchTo(back);
+    }
+    return ok;
+  }
+
+  /// Before a workspace leaves the server: one never opened on this computer
+  /// has its items only there. False if they could not be brought here.
+  Future<bool> bringHere(Workspace w) async {
+    final uid = w.account;
+    if (!w.attached || (await _loadState(uid!, w.remote)).merged) return true;
+    if ((await host.workspaces!.listsOf(w)).values.any((v) => v != null && v != '[]')) return true;
+    if (backend.userId != uid) return false;
+    await _fetch([w]);
+    return (await _loadState(uid, w.remote)).merged;
+  }
+
+  /// The same sign-in under a new id: the account was deleted on another
+  /// computer and made again. The old one can never sign in here any more, so
+  /// its workspaces become this computer's own instead of staying hidden.
+  Future<void> _releaseDeleted(String uid) async {
+    final name = accountName;
+    if (name == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    final key = '${prefsPrefix}who.${sha256.convert(utf8.encode('$provider:$name'))}';
+    final before = prefs.getString(key);
+    if (before != null && before.split('~').first != uid.split('~').first) {
+      await host.workspaces?.accountDeleted(before);
+    }
+    if (before != uid) await prefs.setString(key, uid);
   }
 
   /// Keeps the items other devices deleted: they are sent again instead.
@@ -293,6 +357,7 @@ class SyncService extends ChangeNotifier {
     if (_opened != uid) {
       _applying = true;
       try {
+        await _releaseDeleted(uid);
         if (await store?.signedIn(uid) ?? false) listSwitched = true;
       } finally {
         _applying = false;
@@ -437,6 +502,7 @@ class SyncService extends ChangeNotifier {
       available = false;
     }
     if (backend.userId != uid) return;
+    _noWorkspaces = !available;
     _applying = true;
     try {
       await store.reconcile(uid, remote);
@@ -553,7 +619,9 @@ class SyncService extends ChangeNotifier {
 
   /// Deletes the account and its synced data from the server, after the user
   /// signs in again with the same account. Everything on this computer stays.
-  /// False if they did not sign in again, or signed in as someone else.
+  /// Its workspaces stay too, as ones kept only on this computer.
+  /// False if they did not sign in again, or signed in as someone else; throws
+  /// if the server could not be reached, with nothing deleted.
   Future<bool> deleteAccount() async {
     final uid = backend.userId;
     if (uid == null) return false;
@@ -568,15 +636,31 @@ class SyncService extends ChangeNotifier {
       await signOut();
       return false;
     }
-    await backend.deleteAccount();
-    final prefs = await SharedPreferences.getInstance();
-    for (final k in prefs.getKeys().toList()) {
-      if (k == '$_kStatePrefix$uid' || k.startsWith('$_kStatePrefix$uid/')) await prefs.remove(k);
+    if (host.workspaces case final store?) {
+      // First the list of workspaces, with any made on another computer.
+      await _settle();
+      if (!await _fetch([for (final w in store.all) if (w.account == uid) w])) {
+        throw StateError('The workspaces could not be brought to this computer');
+      }
     }
-    await prefs.remove('$_kKeyPrefix$uid');
-    await prefs.remove('$_kResealPrefix$uid');
-    await host.workspaces?.accountDeleted(uid);
-    await signOut();
+    _deleting = true;
+    try {
+      _timer?.cancel();
+      while (_running) {
+        await _rounds?.future;
+      }
+      await backend.deleteAccount();
+      final prefs = await SharedPreferences.getInstance();
+      for (final k in prefs.getKeys().toList()) {
+        if (k == '$_kStatePrefix$uid' || k.startsWith('$_kStatePrefix$uid/')) await prefs.remove(k);
+      }
+      await prefs.remove('$_kKeyPrefix$uid');
+      await prefs.remove('$_kResealPrefix$uid');
+      await host.workspaces?.accountDeleted(uid);
+      await signOut();
+    } finally {
+      _deleting = false;
+    }
     return true;
   }
 

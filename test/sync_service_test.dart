@@ -36,6 +36,9 @@ class FakeServer {
   var _clock = DateTime.utc(2026, 1, 1);
   final changes = StreamController<void>.broadcast();
   int pulls = 0;
+
+  /// Reading this workspace fails, as with a lost connection.
+  String? failing;
 }
 
 class FakeBackend implements SyncBackend {
@@ -92,6 +95,7 @@ class FakeBackend implements SyncBackend {
   @override
   Future<List<RemoteRow>> pull(DateTime? since, {String workspace = 'main'}) async {
     _need(workspace);
+    if (workspace == server.failing) throw StateError('offline');
     server.pulls++;
     final out = server.rowsOf(workspace).values.where((r) => since == null || r.updatedAt!.isAfter(since)).toList()
       ..sort((a, b) => a.updatedAt!.compareTo(b.updatedAt!));

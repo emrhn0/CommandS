@@ -193,7 +193,8 @@ class AppState extends ChangeNotifier {
     await switchWorkspace(w.id);
   }
 
-  /// [synced] is null when where it is kept does not change.
+  /// [synced] is null when where it is kept does not change. Throws if it
+  /// would leave the server without its items being on this computer.
   Future<void> editWorkspace(
     String id, {
     required String name,
@@ -201,6 +202,10 @@ class AppState extends ChangeNotifier {
     required String color,
     bool? synced,
   }) async {
+    if (synced == false &&
+        !(await sync?.bringHere(workspaces.all.firstWhere((w) => w.id == id)) ?? true)) {
+      throw StateError('The workspace could not be brought to this computer');
+    }
     await workspaces.edit(id, name: name, icon: icon, color: color);
     if (synced != null && (!synced || (sync?.signedIn ?? false))) await workspaces.setSynced(id, synced);
     _workspacesChanged();

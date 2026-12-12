@@ -221,6 +221,91 @@ void main() {
     });
   });
 
+  test('deleting the account keeps every workspace here, only on this computer', () async {
+    await twoWorkspaces();
+    // PERSONAL has never been opened on this computer.
+    await b.run(server, (app) async {
+      await _open(app, 'WORK');
+      expect(await app.sync!.deleteAccount(), isTrue);
+      expect(app.sync!.signedIn, isFalse);
+      expect(_names(app), {'WORK', 'PERSONAL'});
+      expect(app.workspaces.visible.map((w) => w.account), everyElement(isNull));
+      expect(app.workspaces.current.name, 'WORK', reason: 'the same one stays open');
+      expect(_ids(app), {'w1'});
+      expect(app.connections.single.password, 'example-password');
+      await app.switchWorkspace(app.workspaces.visible.firstWhere((w) => w.name == 'PERSONAL').id);
+      expect(_ids(app), {'p1'});
+      expect(app.connections.single.password, 'example-pass-2');
+    }, signedInAs: 'user-1');
+    expect(_everything(server), '{}', reason: 'no rows and no passwords');
+  });
+
+  test('deleting the account with a single workspace keeps it, only on this computer', () async {
+    await a.run(server, (app) async {
+      await _nameFirst(app, 'WORK');
+      await app.upsertConnection(_conn('w1', password: 'example-password'));
+      final id = app.workspaces.current.id;
+      expect(app.workspaces.current.account, 'user-1');
+      expect(await app.sync!.deleteAccount(), isTrue);
+      final w = app.workspaces.visible.single;
+      expect((w.id, w.name, w.icon, w.color, w.account), (id, 'WORK', 'work', 'purple', null));
+      expect(_ids(app), {'w1'});
+      expect(app.connections.single.password, 'example-password');
+      // Nothing saved later goes to the server.
+      await app.upsertConnection(_conn('w2', host: '192.0.2.11'));
+    });
+    expect(_everything(server), '{}', reason: 'no rows and no passwords');
+    await a.run(server, signedInAs: null, (app) async => expect(_ids(app), {'w1', 'w2'}));
+  });
+
+  test('the account is not deleted while a workspace could not be brought here', () async {
+    await twoWorkspaces();
+    await b.run(server, (app) async {
+      await _open(app, 'WORK');
+      server.failing = server.workspaceRows.keys.firstWhere((k) => k != '_');
+      await expectLater(app.sync!.deleteAccount(), throwsStateError);
+      expect(app.sync!.signedIn, isTrue);
+      expect(app.workspaces.current.name, 'WORK');
+      server.failing = null;
+    });
+    expect(_everything(server), contains('p1'));
+  });
+
+  test('a workspace never opened here is brought here before it leaves the server', () async {
+    await twoWorkspaces();
+    await b.run(server, (app) async {
+      await _open(app, 'WORK');
+      final w = app.workspaces.visible.firstWhere((w) => w.name == 'PERSONAL');
+      Future<void> makeLocal() =>
+          app.editWorkspace(w.id, name: w.name, icon: w.icon, color: w.color, synced: false);
+      server.failing = w.remote;
+      await expectLater(makeLocal(), throwsStateError);
+      expect(w.account, 'user-1');
+      server.failing = null;
+      await makeLocal();
+      expect(app.workspaces.current.name, 'WORK');
+      await app.switchWorkspace(w.id);
+      expect(_ids(app), {'p1'});
+      expect(app.connections.single.password, 'example-pass-2');
+    });
+  });
+
+  test('deleted and made again, the account does not hide the other computer\'s workspaces', () async {
+    await twoWorkspaces();
+    await b.run(server, (app) async {
+      await _open(app, 'PERSONAL');
+      await _open(app, 'WORK');
+    });
+    await a.run(server, (app) => app.sync!.deleteAccount());
+    // The same sign-in, which the server now knows under a new id.
+    await b.run(server, signedInAs: 'user-2', (app) async {
+      expect(_names(app), containsAll(['WORK', 'PERSONAL']));
+      await _open(app, 'PERSONAL');
+      expect(_ids(app), {'p1'});
+      expect(app.workspaces.current.account, isNull);
+    });
+  });
+
   test('a backup goes back into its own workspace', () async {
     BackupService.enabled = true;
     addTearDown(() => BackupService.enabled = false);
@@ -287,6 +372,27 @@ void main() {
     server.hasWorkspaces = true;
     await twoWorkspaces();
     await b.run(server, (app) async => expect(_names(app), {'WORK', 'PERSONAL'}));
+  });
+
+  test('what each workspace says about sync is the same from either one', () async {
+    const waiting = 'Not synced yet: waiting for the server';
+    server.hasWorkspaces = false;
+    await a.run(server, (app) async {
+      await _nameFirst(app, 'WORK');
+      await _create(app, 'PERSONAL');
+      Future<List<String>> from(String open) async {
+        await _open(app, open);
+        return [for (final w in app.workspaces.visible) workspaceStatus(app, w)];
+      }
+
+      expect(await from('PERSONAL'), ['Synced with your account', waiting]);
+      expect(await from('WORK'), ['Synced, up to date', waiting]);
+      server.hasWorkspaces = true;
+      expect(await from('PERSONAL'), ['Synced with your account', 'Synced, up to date']);
+      server.failing = 'main';
+      expect(await from('WORK'), ['Offline', 'Offline']);
+      server.failing = null;
+    });
   });
 
   test('without an account workspaces work, and stay on the computer when one signs in', () async {
