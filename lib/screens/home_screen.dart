@@ -166,8 +166,9 @@ class _HomeScreenState extends State<HomeScreen> {
         child: LayoutBuilder(
           builder: (context, bounds) {
             final sidebarSpace = bounds.maxWidth - 340 - _sidebarGripWidth;
+            // The panel's fixed rows need 253 px on Windows, a little less on macOS.
             final sidebarFits = sidebarSpace >= AppState.minSidebarWidth &&
-                bounds.maxHeight >= 220;
+                bounds.maxHeight >= 260;
             final showSidebar = sidebarVisible && sidebarFits;
             // At the size of a title strip, there is no room for pane
             // controls. The session controllers keep running in AppState.

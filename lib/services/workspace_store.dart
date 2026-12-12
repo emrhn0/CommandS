@@ -102,7 +102,7 @@ class WorkspaceStore {
   final Future<void> Function(Workspace workspace, Map<String, String?> lists) backUp;
 
   /// The first workspace of an account: its items are where versions before
-  /// v1.11.0-beta.20 sync.
+  /// v1.11.0-beta.21 sync.
   static const main = 'main';
 
   static const _kRegistry = 'commands.workspaces';
