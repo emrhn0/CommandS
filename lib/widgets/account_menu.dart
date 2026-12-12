@@ -42,10 +42,10 @@ class AccountButton extends StatelessWidget {
       listenable: sync,
       builder: (context, _) {
         final scheme = Theme.of(context).colorScheme;
-        final initial = (sync.email ?? '').trim();
+        final initial = (sync.accountName ?? '').trim();
         final dot = sync.signedIn ? dotColor(sync.shownStatus) : null;
         return Tooltip(
-          message: sync.signedIn ? (sync.email ?? tr('Account')) : tr('Sign in'),
+          message: sync.signedIn ? (sync.accountName ?? tr('Account')) : tr('Sign in'),
           waitDuration: const Duration(milliseconds: 600),
           child: InkResponse(
             key: const Key('account-button'),
@@ -318,7 +318,7 @@ class _AccountCardState extends State<AccountCard> {
           tr('Your saved connections could not be read, so sync is paused. Restore a backup first.'),
       };
 
-  Widget _avatar(BuildContext context, String email, double size) {
+  Widget _avatar(BuildContext context, String account, double size) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
       width: size,
@@ -333,21 +333,21 @@ class _AccountCardState extends State<AccountCard> {
         ),
         boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: 0.35), blurRadius: 18, spreadRadius: -4)],
       ),
-      child: Text(email.isEmpty ? '?' : email[0].toUpperCase(),
+      child: Text(account.isEmpty ? '?' : account[0].toUpperCase(),
           style: TextStyle(fontSize: size * 0.42, fontWeight: FontWeight.w700, color: Colors.white)),
     );
   }
 
-  /// Avatar, address, how it signed in and what sync is doing, centred like a profile.
+  /// Avatar, name, how it signed in and what sync is doing, centred like a profile.
   Widget _header(BuildContext context, SyncService sync) {
     final palette = AppPalette.of(context);
-    final email = sync.email ?? '';
+    final account = sync.accountName ?? '';
     final name = _providerName(sync.provider);
     return Column(
       children: [
-        _avatar(context, email, 56),
+        _avatar(context, account, 56),
         const SizedBox(height: 12),
-        Text(email,
+        Text(account,
             textAlign: TextAlign.center,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),

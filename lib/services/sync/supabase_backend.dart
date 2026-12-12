@@ -105,8 +105,22 @@ class SupabaseSyncBackend implements SyncBackend {
     return id != null && _linked ? '$id~linked' : id;
   }
 
+  /// The GitHub user name for a GitHub sign-in, else the email.
+  static String? nameOf(User user, String? provider) {
+    if (provider == 'github') {
+      final github = user.identities?.where((i) => i.provider == 'github').firstOrNull?.identityData;
+      for (final name in [github?['user_name'], github?['preferred_username'], user.userMetadata?['user_name']]) {
+        if (name is String && name.trim().isNotEmpty) return name.trim();
+      }
+    }
+    return user.email;
+  }
+
   @override
-  String? get email => client.auth.currentUser?.email;
+  String? get accountName {
+    final user = client.auth.currentUser;
+    return user == null ? null : nameOf(user, provider);
+  }
 
   @override
   String? get provider {

@@ -49,7 +49,8 @@ abstract class SyncBackend {
 
   /// The account: a Google and a GitHub sign-in are two, even with one email.
   String? get userId;
-  String? get email;
+  /// What the account is shown as: the GitHub user name, or the email.
+  String? get accountName;
 
   /// How the signed-in user signed in: `google` or `github`.
   String? get provider;
@@ -150,7 +151,7 @@ class SyncService extends ChangeNotifier {
   List<String> _pendingDeleteKeys = [];
 
   bool get signedIn => backend.userId != null;
-  String? get email => backend.email;
+  String? get accountName => backend.accountName;
 
   /// How this account signed in: `google` or `github`.
   String? get provider => backend.provider;

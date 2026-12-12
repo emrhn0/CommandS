@@ -46,7 +46,7 @@ class FakeBackend implements SyncBackend {
   @override
   String? get userId => signedInAs;
   @override
-  String? get email => signedInAs == null ? null : 'user@example.com';
+  String? get accountName => signedInAs == null ? null : 'user@example.com';
   @override
   Future<void> restore() async {}
   @override
@@ -716,6 +716,25 @@ void main() {
       expect(SupabaseSyncBackend.isLinked(user, 'google'), isFalse);
       expect(SupabaseSyncBackend.isLinked(user, 'github'), isTrue);
       expect(SupabaseSyncBackend.isLinked(user, null), isFalse, reason: 'a session from an older version');
+    });
+
+    test('a GitHub sign-in is shown by its user name, a Google one by its email', () {
+      User user({Map<String, dynamic> github = const {}, Map<String, dynamic> metadata = const {}}) => User.fromJson({
+            'id': 'u', 'aud': 'authenticated', 'created_at': '2026-01-01T00:00:00Z', 'email': 'user@example.com',
+            'app_metadata': {'provider': 'google'}, 'user_metadata': metadata,
+            'identities': [
+              for (final (provider, data) in [('google', <String, dynamic>{}), ('github', github)])
+                {
+                  'id': provider, 'user_id': 'u', 'identity_id': provider, 'provider': provider,
+                  'identity_data': data, 'created_at': '2026-01-01T00:00:00Z', 'last_sign_in_at': '2026-01-01T00:00:00Z',
+                },
+            ],
+          })!;
+      final named = user(github: {'user_name': 'example-user'});
+      expect(SupabaseSyncBackend.nameOf(named, 'github'), 'example-user');
+      expect(SupabaseSyncBackend.nameOf(named, 'google'), 'user@example.com');
+      expect(SupabaseSyncBackend.nameOf(user(metadata: {'user_name': 'example-user'}), 'github'), 'example-user');
+      expect(SupabaseSyncBackend.nameOf(user(), 'github'), 'user@example.com', reason: 'better than nothing');
     });
   });
 }
