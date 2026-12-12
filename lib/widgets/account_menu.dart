@@ -248,7 +248,8 @@ class _AccountCardState extends State<AccountCard> {
         icon: Icons.logout,
         width: 440,
         body: Text(
-          tr('Sync stops on this computer. Everything on this computer stays, and you can sign in again any time.'),
+          tr('Sync stops on this computer. Everything on this computer stays, and you can sign in again any time. '
+              'Another account has its own list; this one comes back when you sign in with this account.'),
           style: const TextStyle(fontSize: 13, height: 1.45),
         ),
         actions: [
@@ -502,6 +503,16 @@ class _AccountCardState extends State<AccountCard> {
       children: [
         const SizedBox(height: 4),
         _header(context, sync),
+        if (sync.listSwitched) ...[
+          const SizedBox(height: 12),
+          Text(
+            tr('This account has its own list. The list you had before is kept on this computer '
+                'and comes back when you sign in with its account.'),
+            key: const Key('sync-list-switched'),
+            textAlign: TextAlign.center,
+            style: small,
+          ),
+        ],
         const SizedBox(height: 20),
         _SectionTitle(tr('Sync')),
         _Section(children: [

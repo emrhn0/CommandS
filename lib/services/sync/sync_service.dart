@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../password_vault.dart';
+import '../workspace_store.dart';
 import 'sync_crypto.dart';
 import 'sync_merge.dart';
 
@@ -37,9 +38,16 @@ class SyncAccount {
   final String? keyCheck;
 }
 
+/// The server has no tables for workspaces yet; the first one still syncs.
+class WorkspacesUnavailable implements Exception {}
+
 /// The server, as sync needs it. The real one is Supabase
 /// (supabase_backend.dart); tests use one in memory.
 abstract class SyncBackend {
+  /// The `workspace` the rows describing the workspaces themselves are in.
+  static const registry = '_';
+
+  /// The account: a Google and a GitHub sign-in are two, even with one email.
   String? get userId;
   String? get email;
 
@@ -61,14 +69,18 @@ abstract class SyncBackend {
   Future<void> saveAccount(SyncAccount account);
 
   /// Rows changed after [since]; all rows when null.
-  Future<List<RemoteRow>> pull(DateTime? since);
-  Future<void> push(List<RemoteRow> rows);
+  Future<List<RemoteRow>> pull(DateTime? since, {String workspace = WorkspaceStore.main});
+  Future<void> push(List<RemoteRow> rows, {String workspace = WorkspaceStore.main});
 
   /// Passwords kept server-side while end-to-end encryption is off, by
   /// item key and field.
-  Future<Map<String, Secrets>> secrets();
-  Future<void> putSecrets(Map<String, Secrets> secrets);
-  Future<void> deleteSecrets(Map<String, List<String>> fields);
+  Future<Map<String, Secrets>> secrets({String workspace = WorkspaceStore.main});
+  Future<void> putSecrets(Map<String, Secrets> secrets, {String workspace = WorkspaceStore.main});
+  Future<void> deleteSecrets(Map<String, List<String>> fields, {String workspace = WorkspaceStore.main});
+
+  /// Takes a workspace and everything in it off the server. With [keep], the
+  /// other computers keep their copy as their own; without, they drop it.
+  Future<void> removeWorkspace(String workspace, {required bool keep});
 
   /// Fires when another device changed something.
   Stream<void> get changes;
@@ -76,7 +88,13 @@ abstract class SyncBackend {
 
 /// What sync reads from and writes to: the app's saved lists.
 class SyncHost {
-  SyncHost({required this.read, required this.apply, required this.loadFailed, required this.backUp});
+  SyncHost({
+    required this.read,
+    required this.apply,
+    required this.loadFailed,
+    required this.backUp,
+    this.workspaces,
+  });
 
   final SyncData Function() read;
   final Future<void> Function(SyncData data) apply;
@@ -86,6 +104,9 @@ class SyncHost {
 
   /// A local backup, taken before sync first merges or removes anything.
   final Future<void> Function() backUp;
+
+  /// Without it there is one list, the account's first workspace.
+  final WorkspaceStore? workspaces;
 }
 
 enum SyncStatus { signedOut, signingIn, syncing, upToDate, offline, needsKey, confirmDeletes, storageError }
@@ -119,6 +140,10 @@ class SyncService extends ChangeNotifier {
   DateTime? lastSync;
   bool e2e = false;
 
+  /// This sign-in put another account's workspaces aside.
+  bool listSwitched = false;
+  String? _opened;
+
   /// How many items another device's deletions would remove, while
   /// [status] is [SyncStatus.confirmDeletes].
   int pendingDeletes = 0;
@@ -135,6 +160,7 @@ class SyncService extends ChangeNotifier {
 
   String get _kStatePrefix => '${prefsPrefix}state.';
   String get _kKeyPrefix => '${prefsPrefix}key.';
+  String get _kResealPrefix => '${prefsPrefix}reseal.';
 
   StreamSubscription<void>? _changes;
   Timer? _timer;
@@ -189,6 +215,8 @@ class SyncService extends ChangeNotifier {
       await backend.signOut();
     } catch (_) {}
     e2e = false;
+    listSwitched = false;
+    _opened = null;
     _set(SyncStatus.signedOut);
   }
 
@@ -199,6 +227,21 @@ class SyncService extends ChangeNotifier {
     _timer = Timer(debounce, () => unawaited(sync()));
   }
 
+  /// Sends what is waiting before the workspace changes. Not for long: what
+  /// does not make it goes out when the workspace is opened again.
+  Future<void> flush() async {
+    if (!signedIn || !(_running || (_timer?.isActive ?? false))) return;
+    _timer?.cancel();
+    if (_running) {
+      _again = true;
+    } else {
+      unawaited(sync());
+    }
+    await _rounds?.future.timeout(const Duration(milliseconds: 1500), onTimeout: () {});
+  }
+
+  Completer<void>? _rounds;
+
   /// One sync round now; another follows if anything changes meanwhile.
   Future<void> sync({bool allowDeletes = false}) async {
     if (!signedIn) return;
@@ -207,6 +250,7 @@ class SyncService extends ChangeNotifier {
       return;
     }
     _running = true;
+    final rounds = _rounds = Completer<void>();
     try {
       do {
         _again = false;
@@ -218,18 +262,22 @@ class SyncService extends ChangeNotifier {
       _set(SyncStatus.offline, '$e');
     } finally {
       _running = false;
+      rounds.complete();
     }
+    // Asked for while a round was failing, say by a sign-in.
+    if (_again && signedIn) await sync();
   }
 
   /// Keeps the items other devices deleted: they are sent again instead.
   Future<void> keepDeleted() async {
     final uid = backend.userId;
-    if (uid == null) return;
-    final state = await _loadState(uid);
+    final remote = uid == null ? null : _remote(uid);
+    if (uid == null || remote == null) return;
+    final state = await _loadState(uid, remote);
     for (final k in _pendingDeleteKeys) {
       state.prints.remove(k);
     }
-    await _saveState(uid, state);
+    await _saveState(uid, remote, state);
     _pendingDeleteKeys = [];
     pendingDeletes = 0;
     await sync();
@@ -240,6 +288,17 @@ class SyncService extends ChangeNotifier {
     final uid = backend.userId!;
     if (status != SyncStatus.confirmDeletes || allowDeletes) _set(SyncStatus.syncing);
 
+    final store = host.workspaces;
+    if (_opened != uid) {
+      _applying = true;
+      try {
+        if (await store?.signedIn(uid) ?? false) listSwitched = true;
+      } finally {
+        _applying = false;
+      }
+      _opened = uid;
+    }
+
     final account = await backend.account();
     e2e = account?.e2e ?? false;
     final key = await loadKey();
@@ -247,17 +306,37 @@ class SyncService extends ChangeNotifier {
       return _set(SyncStatus.needsKey);
     }
 
-    final state = await _loadState(uid);
+    if (store != null) await _syncWorkspaces(store, uid, key);
+    await _reseal(uid, key);
+    // Signed out, or in to another account, while this was loading.
+    if (backend.userId != uid) return;
+    final open = store?.current;
+    final remoteId = _remote(uid);
+    if (remoteId == null) {
+      // This workspace stays on this computer.
+      lastSync = DateTime.now();
+      return _set(SyncStatus.upToDate);
+    }
+
+    final state = await _loadState(uid, remoteId);
     final first = !state.merged;
     if (first) await host.backUp();
 
-    final rows = await backend.pull(first ? null : state.since?.subtract(const Duration(seconds: 30)));
+    final rows = await backend.pull(
+      first ? null : state.since?.subtract(const Duration(seconds: 30)),
+      workspace: remoteId,
+    );
     final needSecrets = rows.any((r) => !r.deleted && !r.encrypted);
-    final secrets = needSecrets ? await backend.secrets() : const <String, Secrets>{};
+    final secrets = needSecrets ? await backend.secrets(workspace: remoteId) : const <String, Secrets>{};
     final remote = <SyncItem>[];
     for (final r in rows) {
-      final item = _open(r, uid, key, secrets);
+      final item = _open(r, WorkspaceStore.stateKey(uid, remoteId), key, secrets);
       if (item != null) remote.add(item);
+    }
+    if (backend.userId != uid) return;
+    if (store?.current != open) {
+      _again = true;
+      return;
     }
 
     final local = host.read();
@@ -276,7 +355,12 @@ class SyncService extends ChangeNotifier {
     if (!mapEquals(_prints(local), _prints(incoming.data))) {
       _applying = true;
       try {
-        await host.apply(incoming.data);
+        if (store == null) {
+          await host.apply(incoming.data);
+        } else if (!await store.whileOpen(open!.id, () => host.apply(incoming.data))) {
+          _again = true;
+          return;
+        }
       } finally {
         _applying = false;
       }
@@ -284,8 +368,9 @@ class SyncService extends ChangeNotifier {
 
     final prints = incoming.fingerprints;
     final out = SyncMerge.outgoing(incoming.data, prints);
+    if (backend.userId != uid) return;
     if (!out.isEmpty) {
-      await _send(out, uid, key);
+      await _send(out, uid, remoteId, key);
       for (final i in out.upserts) {
         prints[i.key] = SyncCodec.fingerprint(i);
       }
@@ -294,7 +379,7 @@ class SyncService extends ChangeNotifier {
       }
     }
     if (state.purgeSecrets && e2e) {
-      await backend.deleteSecrets({for (final k in prints.keys) k: const ['password', 'enablePassword']});
+      await backend.deleteSecrets({for (final k in prints.keys) k: const ['password', 'enablePassword']}, workspace: remoteId);
       state.purgeSecrets = false;
     }
 
@@ -307,21 +392,117 @@ class SyncService extends ChangeNotifier {
       ..merged = true
       ..since = newest
       ..prints = prints;
-    await _saveState(uid, state);
+    await _saveState(uid, remoteId, state);
     lastSync = DateTime.now();
     _set(SyncStatus.upToDate);
   }
 
+  /// The account's id for the workspace in use; null if it does not sync.
+  String? _remote(String uid) {
+    final store = host.workspaces;
+    if (store == null) return WorkspaceStore.main;
+    return store.current.account == uid ? store.current.remote : null;
+  }
+
+  static const _workspaceKind = 'workspace';
+
+  /// Which workspaces the account has, and their names. A name is sealed like
+  /// everything else when end-to-end encryption is on.
+  Future<void> _syncWorkspaces(WorkspaceStore store, String uid, SyncKey? key) async {
+    String bound(String id) => '$uid:$_workspaceKind:$id';
+    final remote = <String, RemoteWorkspace>{};
+    var available = true;
+    try {
+      for (final r in store.removals.where((r) => r.account == uid).toList()) {
+        await backend.removeWorkspace(r.remote, keep: r.keep);
+        await store.removalDone(r);
+      }
+      for (final r in await backend.pull(null, workspace: SyncBackend.registry)) {
+        if (r.kind != _workspaceKind) continue;
+        String? look;
+        try {
+          if (!r.deleted) {
+            look = r.encrypted ? key!.open(r.payload, bound(r.id)) : r.payload;
+            if ((jsonDecode(look) as List).cast<String>().length != 3) look = null;
+          }
+        } catch (e) {
+          debugPrint('A workspace could not be read: ${e.runtimeType}');
+          look = null;
+        }
+        remote[r.id] =
+            RemoteWorkspace(look: look, deleted: r.deleted, keep: r.payload == 'keep', resend: r.encrypted != e2e);
+      }
+    } on WorkspacesUnavailable {
+      available = false;
+    }
+    if (backend.userId != uid) return;
+    _applying = true;
+    try {
+      await store.reconcile(uid, remote);
+    } finally {
+      _applying = false;
+    }
+    final looks = {
+      for (final w in store.all)
+        if (w.account == uid && w.look != w.synced) w.remote: w.look,
+    };
+    if (!available || looks.isEmpty) return;
+    await backend.push([
+      for (final MapEntry(key: id, value: look) in looks.entries)
+        RemoteRow(
+          kind: _workspaceKind,
+          id: id,
+          payload: e2e && key != null ? key.seal(look, bound(id)) : look,
+          encrypted: e2e && key != null,
+        ),
+    ], workspace: SyncBackend.registry);
+    await store.sent(uid, looks);
+  }
+
+  /// Stores what is on the server in the form the account uses now, after
+  /// end-to-end encryption was turned on or off. All of it is on the server,
+  /// so this also reaches the workspaces that are not in use here.
+  Future<void> _reseal(String uid, SyncKey? key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final waiting = prefs.getStringList('$_kResealPrefix$uid') ?? const [];
+    for (final workspace in [...waiting]) {
+      final bound = WorkspaceStore.stateKey(uid, workspace);
+      final rows = [
+        for (final r in await backend.pull(null, workspace: workspace))
+          if (!r.deleted && r.encrypted != e2e) r,
+      ];
+      final secrets = e2e && rows.isNotEmpty ? await backend.secrets(workspace: workspace) : const <String, Secrets>{};
+      final items = [for (final r in rows) ?_open(r, bound, key, secrets)];
+      if (items.isNotEmpty) await _send(Outgoing(items, const []), uid, workspace, key);
+      // A row that could not be read keeps its password where it is.
+      if (e2e && items.length == rows.length) {
+        final left = await backend.secrets(workspace: workspace);
+        if (left.isNotEmpty) {
+          await backend.deleteSecrets({for (final e in left.entries) e.key: e.value.keys.toList()}, workspace: workspace);
+        }
+      }
+      await prefs.setStringList('$_kResealPrefix$uid', waiting.sublist(waiting.indexOf(workspace) + 1));
+    }
+  }
+
+  Future<void> _resealAll(String uid) async {
+    final store = host.workspaces;
+    await (await SharedPreferences.getInstance()).setStringList('$_kResealPrefix$uid', [
+      if (store == null) WorkspaceStore.main,
+      for (final w in store?.all ?? const <Workspace>[]) if (w.account == uid) w.remote,
+    ]);
+  }
+
   Map<String, String> _prints(SyncData d) => {for (final i in SyncCodec.encode(d)) i.key: SyncCodec.fingerprint(i)};
 
-  SyncItem? _open(RemoteRow r, String uid, SyncKey? key, Map<String, Secrets> secrets) {
+  SyncItem? _open(RemoteRow r, String bound, SyncKey? key, Map<String, Secrets> secrets) {
     final kind = SyncKind.fromCode(r.kind);
     if (kind == null) return null;
     if (r.deleted) return SyncItem(kind: kind, id: r.id, payload: const {}, deleted: true, updatedAt: r.updatedAt);
     try {
       if (r.encrypted) {
         if (key == null) return null;
-        final body = jsonDecode(key.open(r.payload, '$uid:${r.key}')) as Map<String, dynamic>;
+        final body = jsonDecode(key.open(r.payload, '$bound:${r.key}')) as Map<String, dynamic>;
         return SyncItem(
           kind: kind,
           id: r.id,
@@ -344,13 +525,14 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _send(Outgoing out, String uid, SyncKey? key) async {
+  Future<void> _send(Outgoing out, String uid, String workspace, SyncKey? key) async {
+    final bound = WorkspaceStore.stateKey(uid, workspace);
     final rows = <RemoteRow>[];
     final plainSecrets = <String, Secrets>{};
     for (final i in out.upserts) {
       if (e2e && key != null) {
         final body = jsonEncode({'p': i.payload, 's': i.secrets});
-        rows.add(RemoteRow(kind: i.kind.code, id: i.id, payload: key.seal(body, '$uid:${i.key}'), encrypted: true));
+        rows.add(RemoteRow(kind: i.kind.code, id: i.id, payload: key.seal(body, '$bound:${i.key}'), encrypted: true));
       } else {
         rows.add(RemoteRow(kind: i.kind.code, id: i.id, payload: jsonEncode(i.payload)));
         if (i.secrets.isNotEmpty) plainSecrets[i.key] = i.secrets;
@@ -361,10 +543,10 @@ class SyncService extends ChangeNotifier {
       rows.add(RemoteRow(kind: k.substring(0, sep), id: k.substring(sep + 1), payload: '', deleted: true));
     }
     // Passwords first: an item never arrives on another device before them.
-    if (plainSecrets.isNotEmpty) await backend.putSecrets(plainSecrets);
-    await backend.push(rows);
+    if (plainSecrets.isNotEmpty) await backend.putSecrets(plainSecrets, workspace: workspace);
+    await backend.push(rows, workspace: workspace);
     if (out.deletions.isNotEmpty) {
-      await backend.deleteSecrets({for (final k in out.deletions) k: const ['password', 'enablePassword']});
+      await backend.deleteSecrets({for (final k in out.deletions) k: const ['password', 'enablePassword']}, workspace: workspace);
     }
   }
 
@@ -387,8 +569,12 @@ class SyncService extends ChangeNotifier {
     }
     await backend.deleteAccount();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('$_kStatePrefix$uid');
+    for (final k in prefs.getKeys().toList()) {
+      if (k == '$_kStatePrefix$uid' || k.startsWith('$_kStatePrefix$uid/')) await prefs.remove(k);
+    }
     await prefs.remove('$_kKeyPrefix$uid');
+    await prefs.remove('$_kResealPrefix$uid');
+    await host.workspaces?.accountDeleted(uid);
     await signOut();
     return true;
   }
@@ -423,14 +609,13 @@ class SyncService extends ChangeNotifier {
   /// removed once that is done.
   Future<SyncKey> enableE2e() async {
     final uid = backend.userId!;
-    final key = SyncKey.generate();
+    final prefs = await SharedPreferences.getInstance();
+    // Rows still sealed with the old key, from turning it off, need that key.
+    final old = (prefs.getStringList('$_kResealPrefix$uid') ?? const []).isEmpty ? null : await loadKey();
+    final key = old ?? SyncKey.generate();
     await _storeKey(key);
     await backend.saveAccount(SyncAccount(e2e: true, keyCheck: key.checkFor(uid)));
-    final state = await _loadState(uid);
-    state
-      ..prints = {}
-      ..purgeSecrets = true;
-    await _saveState(uid, state);
+    await _resealAll(uid);
     await sync();
     return key;
   }
@@ -440,11 +625,7 @@ class SyncService extends ChangeNotifier {
   Future<void> disableE2e() async {
     final uid = backend.userId!;
     await backend.saveAccount(const SyncAccount(e2e: false));
-    final state = await _loadState(uid);
-    state
-      ..prints = {}
-      ..purgeSecrets = false;
-    await _saveState(uid, state);
+    await _resealAll(uid);
     await sync();
   }
 
@@ -460,12 +641,12 @@ class SyncService extends ChangeNotifier {
     return true;
   }
 
-  // ---- What has been synced, per account ----
+  // ---- What has been synced, per workspace ----
 
-  Future<_SyncState> _loadState(String uid) async {
+  Future<_SyncState> _loadState(String uid, String remote) async {
     final prefs = await SharedPreferences.getInstance();
     try {
-      final j = jsonDecode(prefs.getString('$_kStatePrefix$uid') ?? '{}') as Map<String, dynamic>;
+      final j = jsonDecode(prefs.getString('$_kStatePrefix${WorkspaceStore.stateKey(uid, remote)}') ?? '{}') as Map<String, dynamic>;
       return _SyncState(
         merged: j['merged'] as bool? ?? false,
         since: DateTime.tryParse(j['since'] as String? ?? ''),
@@ -478,10 +659,10 @@ class SyncService extends ChangeNotifier {
     }
   }
 
-  Future<void> _saveState(String uid, _SyncState s) async {
+  Future<void> _saveState(String uid, String remote, _SyncState s) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      '$_kStatePrefix$uid',
+      '$_kStatePrefix${WorkspaceStore.stateKey(uid, remote)}',
       jsonEncode({
         'merged': s.merged,
         'since': s.since?.toUtc().toIso8601String(),

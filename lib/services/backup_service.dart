@@ -30,6 +30,8 @@ class BackupEntry {
     required this.reason,
     required this.connections,
     this.written,
+    this.workspaceId,
+    this.workspaceName,
   });
 
   final File file;
@@ -41,6 +43,10 @@ class BackupEntry {
 
   /// How many connections it holds, or null when it could not be read.
   final int? connections;
+
+  /// The workspace it is of; null in a backup from before there were any.
+  final String? workspaceId;
+  final String? workspaceName;
 }
 
 /// Copies of the saved folders, connections and layouts, one file each, kept
@@ -58,6 +64,9 @@ class BackupService {
   BackupService({Directory? directory}) : directory = directory ?? defaultDirectory();
 
   final Directory directory;
+
+  /// The workspace in use, whose lists are the stored ones.
+  ({String id, String name}) Function()? workspace;
 
   static const keepDaily = 30;
   static const keepOther = 20;
@@ -95,11 +104,19 @@ class BackupService {
   /// Writes a backup of what is stored now. Returns null when disabled, when
   /// nothing has been saved yet, or when the file could not be written: a
   /// backup must never stop the change it was taken for.
-  Future<File?> backUp(BackupReason reason, {DateTime? now}) async {
+  ///
+  /// With [of], it is of another workspace, whose values are in [lists].
+  Future<File?> backUp(
+    BackupReason reason, {
+    DateTime? now,
+    ({String id, String name})? of,
+    Map<String, String?>? lists,
+  }) async {
     if (!enabled) return null;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final data = {for (final k in keys) k: prefs.getString(k)};
+      final data = lists ?? {for (final k in keys) k: prefs.getString(k)};
+      final stamp = of ?? workspace?.call();
       if (data.values.every((v) => v == null)) return null;
       final time = now ?? DateTime.now();
       await directory.create(recursive: true);
@@ -113,6 +130,7 @@ class BackupService {
         'app': appVersion,
         'created': time.toIso8601String(),
         'reason': reason.code,
+        if (stamp != null) 'workspace': {'id': stamp.id, 'name': stamp.name},
         'data': data,
       }));
       await _prune();
@@ -122,17 +140,19 @@ class BackupService {
     }
   }
 
-  /// The day's backup, if today has none yet.
-  Future<File?> dailyIfDue({DateTime? now}) async {
+  /// The day's backup of a workspace, if today has none yet.
+  Future<File?> dailyIfDue({DateTime? now, ({String id, String name})? of, Map<String, String?>? lists}) async {
     if (!enabled) return null;
     final time = now ?? DateTime.now();
+    final id = (of ?? workspace?.call())?.id;
     final today = (await list()).where((e) =>
+        (e.workspaceId == id || e.workspaceId == null && of == null) &&
         e.reason == BackupReason.daily &&
         e.created.year == time.year &&
         e.created.month == time.month &&
         e.created.day == time.day);
     if (today.isNotEmpty) return null;
-    return backUp(BackupReason.daily, now: time);
+    return backUp(BackupReason.daily, now: time, of: of, lists: lists);
   }
 
   /// The backups on disk, newest first.
@@ -148,11 +168,14 @@ class BackupService {
       final created = DateTime(
         int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!), int.parse(m[4]!), int.parse(m[5]!), int.parse(m[6]!),
       );
+      final (count, workspaceId, workspaceName) = await _read(f);
       entries.add(BackupEntry(
         file: f,
         created: created,
         reason: reason,
-        connections: await _countConnections(f),
+        connections: count,
+        workspaceId: workspaceId,
+        workspaceName: workspaceName,
         written: (await f.stat()).modified,
       ));
     }
@@ -165,13 +188,15 @@ class BackupService {
     return entries;
   }
 
-  static Future<int?> _countConnections(File f) async {
+  /// How many connections a file holds, and the workspace it is of.
+  static Future<(int?, String?, String?)> _read(File f) async {
     try {
-      final data = (jsonDecode(await f.readAsString()) as Map)['data'] as Map;
-      final raw = data['commands.connections'] as String?;
-      return raw == null ? 0 : (jsonDecode(raw) as List).length;
+      final doc = jsonDecode(await f.readAsString()) as Map;
+      final raw = (doc['data'] as Map)['commands.connections'] as String?;
+      final of = doc['workspace'] as Map?;
+      return (raw == null ? 0 : (jsonDecode(raw) as List).length, of?['id'] as String?, of?['name'] as String?);
     } catch (_) {
-      return null;
+      return (null, null, null);
     }
   }
 
@@ -208,7 +233,11 @@ class BackupService {
 
   Future<void> _prune() async {
     final all = await list();
-    final daily = all.where((e) => e.reason == BackupReason.daily).skip(keepDaily);
+    // Each workspace keeps its own days: many workspaces do not shorten them.
+    final days = <String?, int>{};
+    final daily = all.where((e) =>
+        e.reason == BackupReason.daily &&
+        days.update(e.workspaceId, (n) => n + 1, ifAbsent: () => 1) > keepDaily).toList();
     final other = all.where((e) => e.reason != BackupReason.daily).skip(keepOther);
     for (final e in [...daily, ...other]) {
       try {

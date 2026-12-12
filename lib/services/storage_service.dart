@@ -30,6 +30,26 @@ class StorageService {
   /// connections that are still there, only unreadable.
   bool loadFailed = false;
 
+  /// Another account's lists are being put in place: the ones still in memory
+  /// must not be written over them.
+  bool _paused = false;
+
+  bool get _readOnly => loadFailed || _paused;
+
+  /// Runs [change] on the stored lists with saving stopped, once the saves
+  /// already started are written.
+  Future<T> whilePaused<T>(Future<T> Function() change) async {
+    while (_connectionWrite != null) {
+      await _connectionWrite;
+    }
+    _paused = true;
+    try {
+      return await change();
+    } finally {
+      _paused = false;
+    }
+  }
+
   /// Called after any of the four lists is written; sync uses it to send the
   /// change to the account's other devices.
   void Function()? onSaved;
@@ -59,7 +79,7 @@ class StorageService {
   }
 
   Future<void> saveLayouts(List<SavedLayout> layouts) async {
-    if (loadFailed) return;
+    if (_readOnly) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kLayouts, jsonEncode(layouts.map((l) => l.toJson()).toList()));
     onSaved?.call();
@@ -80,7 +100,7 @@ class StorageService {
   }
 
   Future<void> saveFolders(List<ConnectionFolder> folders) async {
-    if (loadFailed) return;
+    if (_readOnly) return;
     final prefs = await SharedPreferences.getInstance();
     if (!await prefs.setString(_kFolders, jsonEncode(folders.map((f) => f.toJson()).toList()))) {
       throw StateError('Could not save folders.');
@@ -141,7 +161,7 @@ class StorageService {
   }
 
   Future<void> saveProfiles(List<CredentialProfile> profiles) async {
-    if (loadFailed) return;
+    if (_readOnly) return;
     final prefs = await SharedPreferences.getInstance();
     final encoded = <Map<String, dynamic>>[];
     for (final p in profiles) {
@@ -232,7 +252,7 @@ class StorageService {
   }
 
   Future<void> _saveConnections(List<SavedConnection> connections) async {
-    if (loadFailed) return;
+    if (_readOnly) return;
     final entries = [for (final connection in connections) connection.toJson(includeSshSecrets: true)];
     final prefs = await SharedPreferences.getInstance();
     final encoded = <Map<String, dynamic>>[];

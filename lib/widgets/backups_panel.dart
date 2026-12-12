@@ -5,7 +5,9 @@ import '../l10n/strings.dart';
 import '../providers/app_state.dart';
 import '../services/backup_service.dart';
 import '../services/open_path.dart';
+import '../services/workspace_store.dart';
 import 'app_dialog.dart';
+import 'workspace_switcher.dart';
 
 /// Settings > Connections > Backups: the copies on disk, newest first, each
 /// one click from being restored.
@@ -42,6 +44,14 @@ class _BackupsPanelState extends State<BackupsPanel> {
         BackupReason.beforeRestore => tr('Before a restore'),
         BackupReason.beforeSync => tr('Before sync'),
       };
+
+  /// Why it was taken and, with several workspaces, which one it is of.
+  static String _about(AppState app, BackupEntry e) {
+    final reason = reasonLabel(e.reason);
+    if (e.workspaceId == null || app.workspaces.all.length < 2) return reason;
+    final now = app.workspaces.all.where((w) => w.id == e.workspaceId).firstOrNull;
+    return '${workspaceName(now ?? Workspace(name: e.workspaceName ?? ''))} · $reason';
+  }
 
   static String _two(int n) => n.toString().padLeft(2, '0');
   static String dateLabel(DateTime t) =>
@@ -162,7 +172,7 @@ class _BackupsPanelState extends State<BackupsPanel> {
                     width: 150,
                     child: Text(dateLabel(e.created), style: const TextStyle(fontSize: 13, fontFeatures: [FontFeature.tabularFigures()])),
                   ),
-                  Expanded(child: Text(reasonLabel(e.reason), style: TextStyle(fontSize: 12.5, color: dim))),
+                  Expanded(child: Text(_about(app, e), overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: dim))),
                   if (e.connections != null)
                     Padding(
                       padding: const EdgeInsets.only(right: 12),

@@ -8,6 +8,7 @@ import 'package:supabase/supabase.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../password_vault.dart';
+import '../workspace_store.dart';
 import 'sync_merge.dart';
 import 'sync_service.dart';
 
@@ -37,7 +38,7 @@ class SupabaseSyncBackend implements SyncBackend {
       switch (state.event) {
         case AuthChangeEvent.signedIn || AuthChangeEvent.tokenRefreshed || AuthChangeEvent.userUpdated:
           final session = state.session;
-          if (session != null) unawaited(_saveSession(jsonEncode(session.toJson())));
+          if (session != null) unawaited(_saveSession(jsonEncode({...session.toJson(), _kProvider: _provider})));
         case AuthChangeEvent.signedOut:
           unawaited(_saveSession(null));
         default:
@@ -53,19 +54,65 @@ class SupabaseSyncBackend implements SyncBackend {
   );
   late final StreamSubscription<AuthState> _auth;
   RealtimeChannel? _channel;
+  RealtimeChannel? _workspaceChannel;
   final _changes = StreamController<void>.broadcast();
 
   static const _kSession = 'commands.sync.session';
   static const _sessionId = 'sync-session';
+  static const _kProvider = 'commands_provider';
+
+  /// The sign-in used on this computer. The server does not say: it joins a
+  /// Google and a GitHub sign-in with the same email into one user.
+  String? _provider;
+
+  /// The sign-in the user was opened with: the oldest of its identities.
+  static String? homeProvider(User user) {
+    final identities = [...?user.identities]..sort((a, b) => (a.createdAt ?? '~').compareTo(b.createdAt ?? '~'));
+    return identities.firstOrNull?.provider ?? user.appMetadata['provider'] as String?;
+  }
+
+  /// Whether [provider] was joined to the user later. It is an account of its
+  /// own in the app, with its own tables (see the separate_accounts migration).
+  /// shortcut: one joined sign-in, a third provider needs tables of its own.
+  static bool isLinked(User user, String? provider) => provider != null && provider != homeProvider(user);
+
+  bool get _linked {
+    final user = client.auth.currentUser;
+    return user != null && isLinked(user, _provider);
+  }
+
+  String get _items => _linked ? 'sync_items_linked' : 'sync_items';
+  String get _accounts => _linked ? 'sync_accounts_linked' : 'sync_accounts';
+  static const _workspaceItems = 'sync_workspace_items';
+
+  /// Where a workspace's passwords are among the user's.
+  String _secretPrefix(String workspace) =>
+      '${_linked ? 'linked/' : ''}${workspace == WorkspaceStore.main ? '' : 'ws/$workspace/'}';
+
+  /// An error about a table or function the server does not have yet.
+  static Future<T> _workspaces<T>(Future<T> Function() call) async {
+    try {
+      return await call();
+    } on PostgrestException catch (e) {
+      if (const {'42P01', '42883', 'PGRST202', 'PGRST205'}.contains(e.code)) throw WorkspacesUnavailable();
+      rethrow;
+    }
+  }
 
   @override
-  String? get userId => client.auth.currentUser?.id;
+  String? get userId {
+    final id = client.auth.currentUser?.id;
+    return id != null && _linked ? '$id~linked' : id;
+  }
 
   @override
   String? get email => client.auth.currentUser?.email;
 
   @override
-  String? get provider => client.auth.currentUser?.appMetadata['provider'] as String?;
+  String? get provider {
+    final user = client.auth.currentUser;
+    return user == null ? null : _provider ?? homeProvider(user);
+  }
 
   /// The session is kept encrypted with this computer's password key.
   Future<void> _saveSession(String? json) async {
@@ -87,6 +134,9 @@ class SupabaseSyncBackend implements SyncBackend {
     final stored = prefs.getString(_kSession);
     if (stored == null) return;
     final json = await PasswordVault.platformVault().decrypt(stored, _sessionId);
+    // Missing in a session saved before v1.11.0-beta.19: that one synced with
+    // the account the user was opened with.
+    _provider = (jsonDecode(json) as Map)[_kProvider] as String?;
     await client.auth.recoverSession(json);
     _listen();
   }
@@ -120,7 +170,15 @@ class SupabaseSyncBackend implements SyncBackend {
         request.response.write(_page(code != null));
         await request.response.close();
         if (code == null) throw StateError(error ?? 'Sign-in was cancelled');
-        await client.auth.exchangeCodeForSession(code);
+        // Set first: the session is saved, with it, as soon as it arrives.
+        final before = _provider;
+        _provider = provider;
+        try {
+          await client.auth.exchangeCodeForSession(code);
+        } catch (_) {
+          _provider = before;
+          rethrow;
+        }
         _listen();
         return;
       }
@@ -142,13 +200,23 @@ class SupabaseSyncBackend implements SyncBackend {
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
-          table: 'sync_items',
+          table: _items,
           callback: (_) => _changes.add(null),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
-          table: 'sync_accounts',
+          table: _accounts,
+          callback: (_) => _changes.add(null),
+        )
+        .subscribe();
+    // Apart, so a server without this table still reports the others.
+    _workspaceChannel = client
+        .channel('sync-workspaces')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: _workspaceItems,
           callback: (_) => _changes.add(null),
         )
         .subscribe();
@@ -157,32 +225,35 @@ class SupabaseSyncBackend implements SyncBackend {
   @override
   Future<void> signOut() async {
     final channel = _channel;
-    _channel = null;
+    final workspaceChannel = _workspaceChannel;
+    _channel = _workspaceChannel = null;
     if (channel != null) await client.removeChannel(channel);
+    if (workspaceChannel != null) await client.removeChannel(workspaceChannel);
     try {
       await client.auth.signOut();
     } finally {
+      _provider = null;
       await _saveSession(null);
     }
   }
 
   @override
-  Future<void> deleteAccount() => client.rpc('delete_my_account');
+  Future<void> deleteAccount() => client.rpc('delete_my_data', params: {'linked': _linked});
 
   @override
   Stream<void> get changes => _changes.stream;
 
   @override
   Future<SyncAccount?> account() async {
-    final row = await client.from('sync_accounts').select('e2e,key_check').maybeSingle();
+    final row = await client.from(_accounts).select('e2e,key_check').maybeSingle();
     if (row == null) return null;
     return SyncAccount(e2e: row['e2e'] as bool? ?? false, keyCheck: row['key_check'] as String?);
   }
 
   @override
   Future<void> saveAccount(SyncAccount account) async {
-    await client.from('sync_accounts').upsert({
-      'user_id': userId,
+    await client.from(_accounts).upsert({
+      'user_id': client.auth.currentUser?.id,
       'e2e': account.e2e,
       'key_check': account.keyCheck,
     }, onConflict: 'user_id');
@@ -191,10 +262,17 @@ class SupabaseSyncBackend implements SyncBackend {
   static const _pageSize = 1000;
 
   @override
-  Future<List<RemoteRow>> pull(DateTime? since) async {
+  Future<List<RemoteRow>> pull(DateTime? since, {String workspace = WorkspaceStore.main}) =>
+      workspace == WorkspaceStore.main ? _pull(since, workspace) : _workspaces(() => _pull(since, workspace));
+
+  Future<List<RemoteRow>> _pull(DateTime? since, String workspace) async {
+    final first = workspace == WorkspaceStore.main;
     final out = <RemoteRow>[];
     for (var from = 0;; from += _pageSize) {
-      var query = client.from('sync_items').select('kind,item_id,payload,encrypted,deleted,updated_at');
+      var query = client
+          .from(first ? _items : _workspaceItems)
+          .select('kind,item_id,payload,encrypted,deleted,updated_at');
+      if (!first) query = query.eq('linked', _linked).eq('workspace_id', workspace);
       if (since != null) query = query.gt('updated_at', since.toUtc().toIso8601String());
       final rows = await query
           .order('updated_at')
@@ -216,38 +294,53 @@ class SupabaseSyncBackend implements SyncBackend {
   }
 
   @override
-  Future<void> push(List<RemoteRow> rows) async {
-    final uid = userId;
+  Future<void> push(List<RemoteRow> rows, {String workspace = WorkspaceStore.main}) =>
+      workspace == WorkspaceStore.main ? _push(rows, workspace) : _workspaces(() => _push(rows, workspace));
+
+  Future<void> _push(List<RemoteRow> rows, String workspace) async {
+    final uid = client.auth.currentUser?.id;
+    final linked = _linked;
+    final first = workspace == WorkspaceStore.main;
+    final table = first ? _items : _workspaceItems;
     for (var i = 0; i < rows.length; i += 500) {
-      await client.from('sync_items').upsert([
+      await client.from(table).upsert([
         for (final r in rows.skip(i).take(500))
           {
             'user_id': uid,
+            if (!first) 'linked': linked,
+            if (!first) 'workspace_id': workspace,
             'kind': r.kind,
             'item_id': r.id,
             'payload': r.payload,
             'encrypted': r.encrypted,
             'deleted': r.deleted,
           },
-      ], onConflict: 'user_id,kind,item_id');
+      ], onConflict: first ? 'user_id,kind,item_id' : 'user_id,linked,workspace_id,kind,item_id');
     }
   }
 
   @override
-  Future<Map<String, Secrets>> secrets() async {
-    final rows = await client.rpc('get_secrets') as List;
+  Future<Map<String, Secrets>> secrets({String workspace = WorkspaceStore.main}) async {
+    final prefix = _secretPrefix(workspace);
+    var query = client.rpc('get_secrets').like('item_id', '$prefix%');
+    if (workspace == WorkspaceStore.main) {
+      query = query.not('item_id', 'like', '${prefix}ws/%');
+      if (prefix.isEmpty) query = query.not('item_id', 'like', 'linked/%');
+    }
+    final rows = await query as List;
     final out = <String, Secrets>{};
     for (final r in rows.cast<Map>()) {
-      (out[r['item_id'] as String] ??= {})[r['field'] as String] = r['value'] as String? ?? '';
+      (out[(r['item_id'] as String).substring(prefix.length)] ??= {})[r['field'] as String] = r['value'] as String? ?? '';
     }
     return out;
   }
 
   @override
-  Future<void> putSecrets(Map<String, Secrets> secrets) async {
+  Future<void> putSecrets(Map<String, Secrets> secrets, {String workspace = WorkspaceStore.main}) async {
+    final prefix = _secretPrefix(workspace);
     final items = [
       for (final e in secrets.entries)
-        for (final f in e.value.entries) {'item_id': e.key, 'field': f.key, 'value': f.value},
+        for (final f in e.value.entries) {'item_id': '$prefix${e.key}', 'field': f.key, 'value': f.value},
     ];
     for (var i = 0; i < items.length; i += 500) {
       await client.rpc('put_secrets', params: {'items': items.skip(i).take(500).toList()});
@@ -255,15 +348,22 @@ class SupabaseSyncBackend implements SyncBackend {
   }
 
   @override
-  Future<void> deleteSecrets(Map<String, List<String>> fields) async {
+  Future<void> deleteSecrets(Map<String, List<String>> fields, {String workspace = WorkspaceStore.main}) async {
+    final prefix = _secretPrefix(workspace);
     final items = [
       for (final e in fields.entries)
-        for (final f in e.value) {'item_id': e.key, 'field': f},
+        for (final f in e.value) {'item_id': '$prefix${e.key}', 'field': f},
     ];
     for (var i = 0; i < items.length; i += 500) {
       await client.rpc('delete_secrets', params: {'items': items.skip(i).take(500).toList()});
     }
   }
+
+  @override
+  Future<void> removeWorkspace(String workspace, {required bool keep}) => _workspaces(() => client.rpc(
+        'delete_my_workspace',
+        params: {'linked_account': _linked, 'workspace': workspace, 'keep': keep},
+      ));
 
   Future<void> dispose() async {
     await _auth.cancel();

@@ -4,17 +4,34 @@ import 'dart:convert';
 import 'package:commands/models/models.dart';
 import 'package:commands/providers/app_state.dart';
 import 'package:commands/services/password_vault.dart';
+import 'package:commands/services/sync/supabase_backend.dart';
 import 'package:commands/services/sync/sync_merge.dart';
 import 'package:commands/services/sync/sync_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase/supabase.dart' show User;
 
 // Example data only: documentation addresses and placeholder names.
 
 /// The server: one account's rows, passwords and settings, in memory.
 class FakeServer {
+  /// The first workspace's, and the others' by workspace.
   final rows = <String, RemoteRow>{};
   final secrets = <String, Secrets>{};
+  final workspaceRows = <String, Map<String, RemoteRow>>{};
+  final workspaceSecrets = <String, Map<String, Secrets>>{};
+
+  /// False for a server from before there were workspaces.
+  bool hasWorkspaces = true;
+
+  Map<String, RemoteRow> rowsOf(String w) => w == 'main' ? rows : workspaceRows[w] ??= {};
+  Map<String, Secrets> secretsOf(String w) => w == 'main' ? secrets : workspaceSecrets[w] ??= {};
+
+  /// The names of the workspaces it has, when they are not sealed.
+  Set<String> get names => {
+        for (final r in rowsOf('_').values)
+          if (!r.deleted && !r.encrypted) (jsonDecode(r.payload) as List).first as String,
+      };
   SyncAccount? account;
   var _clock = DateTime.utc(2026, 1, 1);
   final changes = StreamController<void>.broadcast();
@@ -47,6 +64,8 @@ class FakeBackend implements SyncBackend {
     deleted = true;
     server.rows.clear();
     server.secrets.clear();
+    server.workspaceRows.clear();
+    server.workspaceSecrets.clear();
     server.account = null;
   }
   @override
@@ -56,19 +75,35 @@ class FakeBackend implements SyncBackend {
   @override
   Future<void> saveAccount(SyncAccount account) async => server.account = account;
 
+  void _need(String workspace) {
+    if (workspace != 'main' && !server.hasWorkspaces) throw WorkspacesUnavailable();
+  }
+
   @override
-  Future<List<RemoteRow>> pull(DateTime? since) async {
+  Future<void> removeWorkspace(String workspace, {required bool keep}) async {
+    _need(workspace == 'main' ? '_' : workspace);
+    server.rowsOf(workspace).clear();
+    server.secretsOf(workspace).clear();
+    await push([
+      RemoteRow(kind: 'workspace', id: workspace, payload: keep ? 'keep' : '', deleted: true),
+    ], workspace: '_');
+  }
+
+  @override
+  Future<List<RemoteRow>> pull(DateTime? since, {String workspace = 'main'}) async {
+    _need(workspace);
     server.pulls++;
-    final out = server.rows.values.where((r) => since == null || r.updatedAt!.isAfter(since)).toList()
+    final out = server.rowsOf(workspace).values.where((r) => since == null || r.updatedAt!.isAfter(since)).toList()
       ..sort((a, b) => a.updatedAt!.compareTo(b.updatedAt!));
     return out;
   }
 
   @override
-  Future<void> push(List<RemoteRow> rows) async {
+  Future<void> push(List<RemoteRow> rows, {String workspace = 'main'}) async {
+    _need(workspace);
     server._clock = server._clock.add(const Duration(minutes: 1));
     for (final r in rows) {
-      server.rows[r.key] = RemoteRow(
+      server.rowsOf(workspace)[r.key] = RemoteRow(
         kind: r.kind,
         id: r.id,
         payload: r.payload,
@@ -80,28 +115,57 @@ class FakeBackend implements SyncBackend {
   }
 
   @override
-  Future<Map<String, Secrets>> secrets() async => {for (final e in server.secrets.entries) e.key: {...e.value}};
+  Future<Map<String, Secrets>> secrets({String workspace = 'main'}) async =>
+      {for (final e in server.secretsOf(workspace).entries) e.key: {...e.value}};
 
   @override
-  Future<void> putSecrets(Map<String, Secrets> secrets) async {
+  Future<void> putSecrets(Map<String, Secrets> secrets, {String workspace = 'main'}) async {
     for (final e in secrets.entries) {
       for (final f in e.value.entries) {
-        if (f.value.isNotEmpty) (server.secrets[e.key] ??= {})[f.key] = f.value;
+        if (f.value.isNotEmpty) (server.secretsOf(workspace)[e.key] ??= {})[f.key] = f.value;
       }
     }
   }
 
   @override
-  Future<void> deleteSecrets(Map<String, List<String>> fields) async {
+  Future<void> deleteSecrets(Map<String, List<String>> fields, {String workspace = 'main'}) async {
     for (final e in fields.entries) {
       for (final f in e.value) {
-        server.secrets[e.key]?.remove(f);
+        server.secretsOf(workspace)[e.key]?.remove(f);
       }
     }
   }
 
   @override
   Stream<void> get changes => server.changes.stream;
+}
+
+/// Google and GitHub as two accounts, each with its own data on the server.
+class TwoAccounts extends FakeBackend {
+  TwoAccounts(this.google, this.github, {super.signedInAs}) : super(google);
+  final FakeServer google, github;
+
+  @override
+  FakeServer get server => signedInAs == 'github-1' ? github : google;
+
+  /// Holds the next pull until it completes.
+  Completer<void>? hold;
+
+  @override
+  Future<List<RemoteRow>> pull(DateTime? since, {String workspace = 'main'}) async {
+    final rows = await super.pull(since, workspace: workspace);
+    if (workspace != 'main') return rows;
+    final wait = hold;
+    hold = null;
+    await wait?.future;
+    return rows;
+  }
+
+  @override
+  Future<void> signIn({String provider = 'google', bool again = false}) async {
+    signedInAs = '$provider-1';
+    signedInWith = provider;
+  }
 }
 
 /// One computer: its saved lists, its backups and its sync.
@@ -457,5 +521,201 @@ void main() {
     expect(a.sync.status, SyncStatus.syncing);
     await round;
     expect(seen, everyElement(SyncStatus.upToDate));
+  });
+
+  group('Google and GitHub are separate accounts', () {
+    late FakeServer google, github;
+    Set<String> ids(AppState app) => {for (final c in app.connections) c.id};
+    void expectNothingDeleted() {
+      for (final s in [google, github]) {
+        expect(s.rows.values.where((r) => r.deleted), isEmpty);
+      }
+    }
+
+    setUp(() {
+      google = FakeServer();
+      github = FakeServer();
+      SharedPreferences.setMockInitialValues({
+        'commands.folders': jsonEncode([
+          ConnectionFolder(id: 'f1', name: 'CUSTOMER-A').toJson(),
+          ConnectionFolder(id: 'f2', name: 'CUSTOMER-B').toJson(),
+        ]),
+        'commands.connections': jsonEncode([
+          {..._conn('c1', folderId: 'f1').toJson(), 'password': 'example-password', 'rememberPassword': true},
+        ]),
+        'commands.folderOrder': ['f2', 'f1'],
+        'commands.favorites': ['c1'],
+      });
+    });
+
+    test('each has its own list, and switching back and forth loses nothing', () async {
+      final app = AppState(syncBackend: TwoAccounts(google, github));
+      await app.ready;
+      await app.sync!.signIn();
+      expect(app.sync!.status, SyncStatus.upToDate);
+      expect(ids(app), {'c1'}, reason: 'the first account takes what was on the computer');
+      expect(app.sync!.listSwitched, isFalse);
+
+      await app.sync!.signOut();
+      expect(ids(app), {'c1'});
+      await app.sync!.signIn(provider: 'github');
+      expect(app.sync!.status, SyncStatus.upToDate);
+      expect(app.sync!.listSwitched, isTrue);
+      expect(app.connections, isEmpty);
+      expect(app.folders, isEmpty);
+      expect(app.favoriteConnectionIds, isEmpty);
+      expect(github.rows.keys.where((k) => !k.startsWith('order:')), isEmpty);
+      expect(github.secrets, isEmpty);
+
+      app.connections.add(_conn('g1'));
+      await app.sync!.sync();
+      expect(github.rows.keys, contains('connection:g1'));
+      expect(google.rows.keys, isNot(contains('connection:g1')));
+
+      await app.sync!.signOut();
+      await app.sync!.signIn();
+      expect(ids(app), {'c1'});
+      expect(app.connections.single.password, 'example-password');
+      expect(app.folders.length, 2);
+      expect(app.folderOrder, ['f2', 'f1']);
+      expect(app.favoriteConnectionIds, ['c1']);
+
+      await app.sync!.signOut();
+      await app.sync!.signIn(provider: 'github');
+      expect(ids(app), {'g1'});
+      expectNothingDeleted();
+
+      // Still so after a restart.
+      final restarted = AppState(syncBackend: TwoAccounts(google, github, signedInAs: 'github-1'));
+      await restarted.ready;
+      expect(ids(restarted), {'g1'});
+    });
+
+    test('a computer that synced before the accounts were separate keeps its list with that account', () async {
+      final before = AppState(syncBackend: TwoAccounts(google, github));
+      await before.ready;
+      await before.sync!.signIn();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('commands.workspaces');
+
+      final app = AppState(syncBackend: TwoAccounts(google, github));
+      await app.ready;
+      await app.sync!.signIn(provider: 'github');
+      expect(app.connections, isEmpty);
+      expect(github.rows.keys, isNot(contains('connection:c1')));
+      await app.sync!.signOut();
+      await app.sync!.signIn();
+      expect(ids(app), {'c1'});
+      expectNothingDeleted();
+    });
+
+    test('a switch cut short is finished at the next start', () async {
+      final app = AppState(syncBackend: TwoAccounts(google, github));
+      await app.ready;
+      await app.sync!.signIn();
+      await app.sync!.signOut();
+      await app.sync!.signIn(provider: 'github');
+      // As if the app had closed with the lists half replaced.
+      final prefs = await SharedPreferences.getInstance();
+      final registry = jsonDecode(prefs.getString('commands.workspaces')!) as Map<String, dynamic>;
+      final here = registry['current'];
+      registry['switchingTo'] = here;
+      registry['current'] = ((registry['items'] as List).cast<Map>().firstWhere((w) => w['account'] == 'google-1'))['id'];
+      await prefs.setString('commands.workspaces', jsonEncode(registry));
+      await prefs.setString('commands.folders', jsonEncode([ConnectionFolder(id: 'f1', name: 'CUSTOMER-A').toJson()]));
+
+      final next = AppState(syncBackend: TwoAccounts(google, github));
+      await next.ready;
+      expect(next.folders, isEmpty);
+      await next.sync!.signIn();
+      expect(next.folders.length, 2);
+      expect(ids(next), {'c1'});
+      expectNothingDeleted();
+    });
+
+    test('a list missing on this computer comes from the server, never as deletions', () async {
+      final app = AppState(syncBackend: TwoAccounts(google, github));
+      await app.ready;
+      await app.sync!.signIn();
+      await app.sync!.signOut();
+      await app.sync!.signIn(provider: 'github');
+      await app.sync!.signOut();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(prefs.getKeys().singleWhere((k) => k.startsWith('commands.workspace.list.')));
+      await app.sync!.signIn();
+      expect(ids(app), {'c1'});
+      expect(app.connections.single.password, 'example-password');
+      expectNothingDeleted();
+    });
+
+    test('after an account is deleted, its list stays here as this computer\'s own', () async {
+      final app = AppState(syncBackend: TwoAccounts(google, github));
+      await app.ready;
+      await app.sync!.signIn();
+      await app.sync!.signOut();
+      await app.sync!.signIn(provider: 'github');
+      app.connections.add(_conn('g1'));
+      await app.sync!.sync();
+      await app.sync!.signOut();
+      await app.sync!.signIn();
+      expect(await app.sync!.deleteAccount(), isTrue);
+      expect(ids(app), {'c1'}, reason: 'everything on this computer stays');
+      expect(app.workspaces.current.account, isNull);
+      expect(github.rows, isNotEmpty);
+
+      await app.sync!.signIn(provider: 'github');
+      expect(ids(app), {'c1'});
+      expect(github.rows.keys, isNot(contains('connection:c1')));
+      await app.switchWorkspace(app.workspaces.visible.firstWhere((w) => w.account == 'github-1').id);
+      expect(ids(app), {'g1'});
+      expectNothingDeleted();
+    });
+
+    test('a round still loading when the account changes does not touch the next account', () async {
+      final backend = TwoAccounts(google, github);
+      final app = AppState(syncBackend: backend);
+      await app.ready;
+      await app.sync!.signIn();
+      final hold = backend.hold = Completer<void>();
+      final round = app.sync!.sync();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await app.sync!.signOut();
+      final signIn = app.sync!.signIn(provider: 'github');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      hold.complete();
+      await Future.wait([round, signIn]);
+      expect(app.sync!.status, SyncStatus.upToDate);
+      expect(app.connections, isEmpty);
+      expect(github.rows.keys, isNot(contains('connection:c1')));
+      expectNothingDeleted();
+    });
+
+    test('a list that cannot be read is never put aside or replaced', () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('commands.connections', '{broken');
+      final app = AppState(syncBackend: TwoAccounts(google, github));
+      await app.ready;
+      await app.sync!.signIn(provider: 'github');
+      expect(app.sync!.status, SyncStatus.storageError);
+      expect(prefs.getString('commands.connections'), '{broken');
+      expect(app.workspaces.current.account, '');
+      expect(github.rows, isEmpty);
+    });
+
+    test('the sign-in joined to a user later is the separate one', () {
+      Map<String, dynamic> identity(String provider, String created) => {
+            'id': provider, 'user_id': 'u', 'identity_id': provider, 'provider': provider,
+            'identity_data': <String, dynamic>{}, 'created_at': created, 'last_sign_in_at': created,
+          };
+      final user = User.fromJson({
+        'id': 'u', 'aud': 'authenticated', 'created_at': '2026-01-01T00:00:00Z',
+        'app_metadata': {'provider': 'github'}, 'user_metadata': <String, dynamic>{},
+        'identities': [identity('github', '2026-02-01T00:00:00Z'), identity('google', '2026-01-01T00:00:00Z')],
+      })!;
+      expect(SupabaseSyncBackend.homeProvider(user), 'google');
+      expect(SupabaseSyncBackend.isLinked(user, 'google'), isFalse);
+      expect(SupabaseSyncBackend.isLinked(user, 'github'), isTrue);
+      expect(SupabaseSyncBackend.isLinked(user, null), isFalse, reason: 'a session from an older version');
+    });
   });
 }

@@ -21,6 +21,7 @@ import '../widgets/new_connection_dialog.dart';
 import '../widgets/quick_connect_bar.dart';
 import '../widgets/terminal_tabs.dart';
 import '../widgets/update_dialog.dart';
+import '../widgets/workspace_switcher.dart';
 import 'settings_screen.dart';
 import '../widgets/app_dialog.dart';
 import '../widgets/quick_search.dart';
@@ -238,6 +239,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const Expanded(child: SingleChildScrollView(child: AccountCard())),
                       ] else ...[
+                      const WorkspaceSwitcher(),
                       Container(
                         height: 32,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -541,6 +543,7 @@ class _CollapsedSidebarRail extends StatelessWidget {
               child: const RailBrand(key: Key('sidebar-compact-branding'), beta: buildChannel == ReleaseChannel.beta),
             ),
           ),
+          const Padding(padding: EdgeInsets.only(top: 10), child: WorkspaceRailButton()),
           const Spacer(),
           SizedBox(height: 30, child: Center(child: AccountButton(inRail: true, canExpand: canExpand))),
           SizedBox(

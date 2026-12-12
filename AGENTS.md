@@ -50,6 +50,7 @@ flutter run -d macos
 | `lib/services/mac_rdp_session.dart`, `mac_rdp_channel.dart`, `lib/widgets/mac_rdp_view.dart` | macOS RDP, drawn in the tab. Falls back to launching FreeRDP or Microsoft's client in a build without the engine. |
 | `packages/commands_rdp_mac` | The macOS RDP engine: FreeRDP linked statically (`tool/build_freerdp.sh` makes `FreeRDP.xcframework`, not in git), a C layer (`rdp_mac.c`) and a Swift plugin painting into a Flutter texture. macOS only; the Windows build does not see it. |
 | `lib/services/rdp_keymap.dart` | Mac keys to PC scancodes, Cmd as Ctrl, RDP mouse flags. |
+| `lib/services/workspace_store.dart`, `lib/widgets/workspace_switcher.dart` | Workspaces: separate lists of connections, switched at the top of the sidebar, each synced or kept on this computer. |
 | `lib/services/storage_service.dart`, `rdm_import.dart` | Persistence, import/export (JSON, XML, CSV). |
 | `lib/services/password_vault.dart` | AES-GCM for remembered passwords; the key lives in DPAPI (Windows) or the Keychain (macOS). |
 | `lib/services/feedback_service.dart` | Anonymous feedback to a Google Form. |
@@ -139,6 +140,18 @@ Do not "simplify" these without reading why.
   engine through `desktop_multi_window`: same process, same taskbar button.
   It gets what it needs to connect as launch arguments, in memory only, and
   registers the generated plugins but not the RDP one.
+- **Google and GitHub are two accounts**, although Supabase joins them into
+  one user when the email is the same. The sign-in joined later uses the
+  `sync_*_linked` tables (`SupabaseSyncBackend.isLinked`).
+- **Workspaces** (`WorkspaceStore`): the one in use is in the app's normal
+  store, the others are put aside under `commands.workspace.list.<id>`.
+  - An account's first workspace (`main`) syncs into the tables older versions
+    use; the others are in `sync_workspace_items`, where `workspace_id` `_`
+    holds their names.
+  - A sync state is only valid next to its own list. Without the list the
+    state is dropped, or missing items would be sent as deletions.
+  - A remote id is never used twice: a removed workspace leaves a marker that
+    tells the other computers to keep their copy or drop it.
 - **Updates are checked every minute from the releases feed**
   (`releases.atom`), not the API. Unauthenticated API calls are limited to 60
   an hour per network, which an office checking that often would use up; the

@@ -27,6 +27,7 @@ import '../services/storage_service.dart';
 import '../services/sync/supabase_backend.dart';
 import '../services/sync/sync_merge.dart';
 import '../services/sync/sync_service.dart';
+import '../services/workspace_store.dart';
 import '../services/pty_session.dart';
 import '../services/hostname_discovery.dart';
 import '../theme/theme_presets.dart';
@@ -130,16 +131,105 @@ class AppState extends ChangeNotifier {
           apply: _applySynced,
           loadFailed: () => _storage.loadFailed,
           backUp: () => backups.backUp(BackupReason.beforeSync),
+          workspaces: workspaces,
         ),
       );
       _storage.onSaved = sync!.localChanged;
     }
+    backups.workspace = () => _stamp(workspaces.current);
     ready = _load();
   }
 
   /// Sign-in and sync with the account's other devices; null in tests that
   /// do not ask for it.
   SyncService? sync;
+
+  /// The lists this computer has; [folders], [connections] and the rest are
+  /// those of the one in use.
+  late final WorkspaceStore workspaces = WorkspaceStore(
+    swap: _swapLists,
+    backUp: (w, lists) => backups.backUp(BackupReason.beforeDelete, of: _stamp(w), lists: lists),
+  );
+
+  static ({String id, String name}) _stamp(Workspace w) => (id: w.id, name: w.name);
+
+  Future<void> _swapLists(Future<void> Function() change) async {
+    await _storage.saveFolders(folders);
+    await _storage.saveProfiles(credentialProfiles);
+    await _storage.saveLayouts(layouts);
+    await _storage.saveConnections(connections);
+    await _storage.whilePaused(() async {
+      await change();
+      _storage.loadFailed = false;
+      folders = await _storage.loadFolders();
+      connections = await _storage.loadConnections();
+      layouts = await _storage.loadLayouts();
+      credentialProfiles = await _storage.loadProfiles();
+      _loadListOrder(await SharedPreferences.getInstance());
+    });
+    notifyListeners();
+  }
+
+  /// Shows another workspace's folders and connections. Open tabs stay open.
+  Future<void> switchWorkspace(String id) async {
+    if (id == workspaces.current.id) return;
+    await sync?.flush();
+    await workspaces.switchTo(id);
+    _workspacesChanged();
+  }
+
+  Future<void> createWorkspace({
+    required String name,
+    required String icon,
+    required String color,
+    required bool synced,
+  }) async {
+    final w = await workspaces.create(
+      name: name,
+      icon: icon,
+      color: color,
+      sync: synced && (sync?.signedIn ?? false),
+    );
+    await switchWorkspace(w.id);
+  }
+
+  /// [synced] is null when where it is kept does not change.
+  Future<void> editWorkspace(
+    String id, {
+    required String name,
+    required String icon,
+    required String color,
+    bool? synced,
+  }) async {
+    await workspaces.edit(id, name: name, icon: icon, color: color);
+    if (synced != null && (!synced || (sync?.signedIn ?? false))) await workspaces.setSynced(id, synced);
+    _workspacesChanged();
+  }
+
+  /// Backed up first. False for the last one, which stays.
+  Future<bool> deleteWorkspace(String id) async {
+    final deleted = await workspaces.delete(id);
+    _workspacesChanged();
+    return deleted;
+  }
+
+  void _workspacesChanged() {
+    notifyListeners();
+    sync?.localChanged();
+  }
+
+  /// What goes with the lists: their order, the recents and favourites, and
+  /// the folders left open.
+  void _loadListOrder(SharedPreferences prefs) {
+    folderOrder = prefs.getStringList(_kFolderOrder) ?? [];
+    connectionOrder = prefs.getStringList(_kConnectionOrder) ?? [];
+    recentConnectionIds = prefs.getStringList(_kRecentConnections) ?? [];
+    favoriteConnectionIds = prefs.getStringList(_kFavorites) ?? [];
+    final folderIds = folders.map((folder) => folder.id).toSet();
+    _expandedSidebarFolders = Set.unmodifiable(
+      (prefs.getStringList(_kExpandedSidebarFolders) ?? const <String>[]).where(folderIds.contains),
+    );
+  }
 
   /// Takes in what sync brought from the account's other devices.
   Future<void> _applySynced(SyncData data) async {
@@ -591,17 +681,26 @@ class AppState extends ChangeNotifier {
   static const double defaultTerminalFontSize = 13;
   double terminalFontSize = defaultTerminalFontSize;
 
+  Future<void> _dailyBackups() async {
+    final others = [for (final w in workspaces.all) if (w != workspaces.current) (_stamp(w), await workspaces.listsOf(w))];
+    await backups.dailyIfDue();
+    for (final (of, lists) in others) {
+      await backups.dailyIfDue(of: of, lists: lists);
+    }
+  }
+
   Future<void> _load() async {
     // Has to run before anything is read: on macOS this is where a 1.0.23
     // install's saved connections come from (see MacPrefsMigration).
     await MacPrefsMigration.run();
+    await workspaces.load();
     folders = await _storage.loadFolders();
     connections = await _storage.loadConnections();
     layouts = await _storage.loadLayouts();
     credentialProfiles = await _storage.loadProfiles();
     // Only a store that was read is worth a copy. It is not waited for: a
     // backup never holds up the start.
-    if (!_storage.loadFailed) dailyBackup = backups.dailyIfDue();
+    if (!_storage.loadFailed) dailyBackup = _dailyBackups();
     // Sync starts after the start-up saves below, in the background.
     if (!_storage.loadFailed) unawaited(ready.then((_) => sync?.start()));
     final deduped = _dedupeExisting();
@@ -617,7 +716,7 @@ class AppState extends ChangeNotifier {
       await _storage.saveConnections(connections);
     }
     final prefs = await SharedPreferences.getInstance();
-    folderOrder = prefs.getStringList(_kFolderOrder) ?? [];
+    _loadListOrder(prefs);
     _recordSerialSessions = prefs.getBool(_kRecordSerialSessions) ?? false;
     KeywordHighlighter.enabled = prefs.getBool(_kHighlightKeywords) ?? true;
     try {
@@ -631,9 +730,6 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       // An unreadable optional setting leaves the default shortcuts intact.
     }
-    connectionOrder = prefs.getStringList(_kConnectionOrder) ?? [];
-    recentConnectionIds = prefs.getStringList(_kRecentConnections) ?? [];
-    favoriteConnectionIds = prefs.getStringList(_kFavorites) ?? [];
     final time = (prefs.getString(_kTimeToday) ?? '').split(' ');
     if (time.length == 2) {
       _timeDay = time[0];
@@ -641,10 +737,6 @@ class AppState extends ChangeNotifier {
     }
     sidebarWidth = (prefs.getDouble(_kSidebarWidth) ?? defaultSidebarWidth).clamp(minSidebarWidth, maxSidebarWidth);
     sidebarVisible = prefs.getBool(_kSidebarVisible) ?? true;
-    final folderIds = folders.map((folder) => folder.id).toSet();
-    _expandedSidebarFolders = Set.unmodifiable(
-      (prefs.getStringList(_kExpandedSidebarFolders) ?? const <String>[]).where(folderIds.contains),
-    );
     customLayouts = [
       for (final raw in prefs.getStringList(_kCustomLayouts) ?? const <String>[]) ?_readCustomLayout(raw),
     ];
@@ -2074,6 +2166,8 @@ class AppState extends ChangeNotifier {
   /// them. Open tabs stay as they are. Returns false if the backup could not
   /// be read; nothing changes then.
   Future<bool> restoreBackup(BackupEntry entry) async {
+    // Into the workspace it was taken from, not over the one in use.
+    if (workspaces.visible.any((w) => w.id == entry.workspaceId)) await switchWorkspace(entry.workspaceId!);
     if (!await backups.restore(entry)) return false;
     _storage.loadFailed = false;
     folders = await _storage.loadFolders();
