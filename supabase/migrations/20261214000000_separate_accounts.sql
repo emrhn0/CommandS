@@ -1,4 +1,4 @@
--- Google and GitHub as separate accounts (v1.11.0-beta.19).
+-- Google and GitHub as separate accounts (v1.11.0-beta.20).
 --
 -- Supabase joins a Google and a GitHub sign-in with the same email into one
 -- user, and that cannot be turned off. What the user opened the account with

@@ -180,6 +180,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   sidebarVisible: showSidebar,
                   showBody: showBody,
                   showSearch: bounds.maxWidth >= 460,
+                  // A very short window keeps its height for the list.
+                  showWorkspace: bounds.maxHeight >= 400,
                 ),
                 if (showBody && !showSidebar)
                   Positioned(
@@ -200,6 +202,7 @@ class _HomeScreenState extends State<HomeScreen> {
     required bool sidebarVisible,
     required bool showBody,
     required bool showSearch,
+    required bool showWorkspace,
   }) {
     return SizedBox.expand(
       child: Column(
@@ -239,7 +242,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                         const Expanded(child: SingleChildScrollView(child: AccountCard())),
                       ] else ...[
-                      const WorkspaceSwitcher(),
+                      if (showWorkspace) const WorkspaceSwitcher(),
                       Container(
                         height: 32,
                         padding: const EdgeInsets.symmetric(horizontal: 8),

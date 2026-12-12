@@ -134,7 +134,7 @@ class SupabaseSyncBackend implements SyncBackend {
     final stored = prefs.getString(_kSession);
     if (stored == null) return;
     final json = await PasswordVault.platformVault().decrypt(stored, _sessionId);
-    // Missing in a session saved before v1.11.0-beta.19: that one synced with
+    // Missing in a session saved before v1.11.0-beta.20: that one synced with
     // the account the user was opened with.
     _provider = (jsonDecode(json) as Map)[_kProvider] as String?;
     await client.auth.recoverSession(json);

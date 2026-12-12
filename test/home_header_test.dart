@@ -10,6 +10,7 @@ import 'package:commands/services/update_service.dart';
 import 'package:commands/theme/app_mark.dart';
 import 'package:commands/theme/app_theme.dart';
 import 'package:commands/widgets/terminal_tabs.dart';
+import 'package:commands/widgets/workspace_switcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +56,14 @@ void main() {
     expect(tester.getSize(terminal).width, greaterThan(320));
     expect(app.sidebarWidth, 500);
     expect(tester.takeException(), isNull);
+
+    // No height in between spills over, the workspace switcher included.
+    for (var height = 240.0; height <= 600; height += 10) {
+      tester.view.physicalSize = Size(600, height);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'window height $height');
+      expect(find.byType(WorkspaceSwitcher), height >= 400 ? findsOneWidget : findsNothing);
+    }
 
     tester.view.physicalSize = const Size(300, 200);
     await tester.pumpAndSettle();

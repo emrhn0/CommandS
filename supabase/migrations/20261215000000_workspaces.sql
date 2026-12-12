@@ -1,4 +1,4 @@
--- Workspaces (v1.11.0-beta.19): several lists per account.
+-- Workspaces (v1.11.0-beta.20): several lists per account.
 --
 -- An account's first workspace keeps using the tables it already has, so
 -- nothing stored is moved or changed and older versions keep working. The
