@@ -90,6 +90,17 @@ class WorkspaceSwitcher extends StatefulWidget {
 class _WorkspaceSwitcherState extends State<WorkspaceSwitcher> {
   final _menu = MenuController();
   final _focus = FocusNode(debugLabel: 'WorkspaceSwitcher');
+  bool _byMouse = false;
+
+  /// The menu hands the focus back to the button, whose focus color would then
+  /// stay on as if the mouse were over it. Only the keyboard needs it.
+  void _closed() {
+    if (!_byMouse) return;
+    _byMouse = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.unfocus();
+    });
+  }
 
   @override
   void dispose() {
@@ -142,6 +153,7 @@ class _WorkspaceSwitcherState extends State<WorkspaceSwitcher> {
     return MenuAnchor(
       controller: _menu,
       childFocusNode: _focus,
+      onClose: _closed,
       alignmentOffset: const Offset(0, 4),
       style: MenuStyle(
         backgroundColor: WidgetStatePropertyAll(palette.panel),
@@ -210,6 +222,7 @@ class _WorkspaceSwitcherState extends State<WorkspaceSwitcher> {
         child: InkWell(
           key: const Key('workspace-switcher'),
           focusNode: _focus,
+          onTapDown: (_) => _byMouse = true,
           onTap: () => menu.isOpen ? menu.close() : menu.open(),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(7, 6, 6, 6),

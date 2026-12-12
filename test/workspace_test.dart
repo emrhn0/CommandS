@@ -472,6 +472,22 @@ void main() {
     await tap('workspace-${first.id}');
     expect(app.connections.single.id, 'w1');
 
+    // Closed again, the button rests: no focus color left on it.
+    bool focused() => tester
+        .widget<InkWell>(find.byKey(const Key('workspace-switcher')))
+        .focusNode!
+        .hasFocus;
+    expect(focused(), isFalse);
+    await tap('workspace-switcher');
+    await tester.tapAt(const Offset(700, 500));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('workspace-new')), findsNothing);
+    expect(focused(), isFalse);
+    await tap('workspace-switcher');
+    await tap('workspace-switcher');
+    expect(find.byKey(const Key('workspace-new')), findsNothing);
+    expect(focused(), isFalse);
+
     // Deleting asks first.
     final Workspace personal = app.workspaces.visible.last;
     await tap('workspace-switcher');
