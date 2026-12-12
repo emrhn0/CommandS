@@ -33,7 +33,7 @@ void main() {
       protocol: ConnectionProtocol.rdp,
       username: r'DEVICE-01\Administrator',
       rememberPassword: true,
-      password: 'fixture-password',
+      password: 'example-password',
     );
     final controller = RdpSessionController(connection);
     addTearDown(controller.dispose);
@@ -41,7 +41,7 @@ void main() {
     final sent = await login.future.timeout(const Duration(seconds: 5));
     expect(sent['username'], 'Administrator');
     expect(sent['domain'], 'DEVICE-01');
-    expect(sent['password'], 'fixture-password');
+    expect(sent['password'], 'example-password');
     expect(connection.username, r'DEVICE-01\Administrator');
     expect(connection.domain, isNull);
   });
@@ -78,8 +78,8 @@ void main() {
   });
 
   test('a UPN is passed through as a single username', () {
-    expect(rdpAccount(null, 'admin@corp.example'), (
-      username: 'admin@corp.example',
+    expect(rdpAccount(null, 'user@example.com'), (
+      username: 'user@example.com',
       domain: '',
     ));
   });
