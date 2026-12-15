@@ -701,6 +701,7 @@ class SyncService extends ChangeNotifier {
     final bound = WorkspaceStore.stateKey(uid, workspace);
     final rows = <RemoteRow>[];
     final plainSecrets = <String, Secrets>{};
+    final cleared = <String, List<String>>{};
     for (final i in out.upserts) {
       if (e2e && key != null) {
         final body = jsonEncode({'p': i.payload, 's': i.secrets});
@@ -708,6 +709,9 @@ class SyncService extends ChangeNotifier {
       } else {
         rows.add(RemoteRow(kind: i.kind.code, id: i.id, payload: jsonEncode(i.payload)));
         if (i.secrets.isNotEmpty) plainSecrets[i.key] = i.secrets;
+        if (i.kind == SyncKind.profile && i.payload['enablePasswordCleared'] == true) {
+          cleared[i.key] = const ['enablePassword'];
+        }
       }
     }
     for (final k in out.deletions) {
@@ -716,6 +720,7 @@ class SyncService extends ChangeNotifier {
     }
     // Passwords first: an item never arrives on another device before them.
     if (plainSecrets.isNotEmpty) await backend.putSecrets(plainSecrets, workspace: workspace);
+    if (cleared.isNotEmpty) await backend.deleteSecrets(cleared, workspace: workspace);
     await backend.push(rows, workspace: workspace);
     if (out.deletions.isNotEmpty) {
       await backend.deleteSecrets({for (final k in out.deletions) k: const ['password', 'enablePassword']}, workspace: workspace);

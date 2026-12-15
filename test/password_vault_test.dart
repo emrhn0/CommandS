@@ -69,6 +69,22 @@ void main() {
     expect((jsonDecode(await stored()) as List).single['enablePasswordEnc'], before);
   });
 
+  test('an unreadable profile enable password survives editing another field', () async {
+    final keys = PasswordVault.storeOverride;
+    final profile = CredentialProfile(name: 'Lab', enablePassword: 'example-enable');
+    await StorageService().saveProfiles([profile]);
+    PasswordVault.storeOverride = _BrokenKeyStore();
+    final storage = StorageService();
+    final loaded = await storage.loadProfiles();
+    expect(loaded.single.enablePassword, isEmpty);
+    loaded.single.name = 'Renamed';
+    await storage.saveProfiles(loaded);
+    PasswordVault.storeOverride = keys;
+    final restored = (await StorageService().loadProfiles()).single;
+    expect(restored.name, 'Renamed');
+    expect(restored.enablePassword, 'example-enable');
+  });
+
   test('a plain enable password is migrated without losing it', () async {
     final old = SavedConnection(
       id: 'id-1', name: 'DEVICE-01', host: '192.0.2.10',

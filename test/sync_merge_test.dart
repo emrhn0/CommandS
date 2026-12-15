@@ -62,6 +62,17 @@ void main() {
   });
 
   group('SyncCodec', () {
+    test('a legacy profile cannot erase an enable password, including on first merge', () {
+      final profile = CredentialProfile(id: 'local', name: 'Lab', enablePassword: 'example-enable');
+      final local = _data(profiles: [profile]);
+      final legacy = _remote(_data(profiles: [CredentialProfile(id: 'remote', name: 'Lab')]));
+      final decoded = SyncCodec.decode(legacy.single, profile) as CredentialProfile;
+      expect(decoded.enablePassword, 'example-enable');
+      final merged = SyncMerge.incoming(local, legacy, {}, firstMerge: true);
+      expect(merged.data.profiles.single.id, 'remote');
+      expect(merged.data.profiles.single.enablePassword, 'example-enable');
+    });
+
     test('passwords travel apart from the item; SSH key paths never travel', () {
       final c = _conn('a', password: 'example-pass')
         ..enablePassword = 'example-enable'

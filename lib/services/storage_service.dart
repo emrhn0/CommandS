@@ -134,10 +134,40 @@ class StorageService {
 
   /// Encrypted profile passwords that could not be opened, kept as they were.
   final Map<String, String> _unopenedProfiles = {};
+  final Map<String, String> _unopenedProfileEnable = {};
+
+  Future<String> _readEnable(Map<String, dynamic> json, String id, Map<String, String> unopened) async {
+    final sealed = json[_kEnablePasswordEnc] as String?;
+    if (sealed == null) return json['enablePassword'] as String? ?? '';
+    try {
+      return await _vault.decrypt(sealed, '$id:enable');
+    } catch (error) {
+      debugPrint('A saved enable password could not be decrypted: ${error.runtimeType}');
+      unopened[id] = sealed;
+      return '';
+    }
+  }
+
+  Future<void> _sealEnable(Map<String, dynamic> json, String id, Map<String, String> unopened) async {
+    final password = json['enablePassword'] as String? ?? '';
+    if (password.isNotEmpty) {
+      try {
+        json[_kEnablePasswordEnc] = await _vault.encrypt(password, '$id:enable');
+        json.remove('enablePassword');
+        unopened.remove(id);
+      } catch (error) {
+        // Keep the value for a later save, just like the login password.
+        debugPrint('An enable password could not be encrypted: ${error.runtimeType}');
+      }
+    } else if (unopened.containsKey(id)) {
+      json[_kEnablePasswordEnc] = unopened[id];
+    }
+  }
 
   Future<List<CredentialProfile>> loadProfiles() async {
     final raw = await _stored(_kProfiles);
     _unopenedProfiles.clear();
+    _unopenedProfileEnable.clear();
     if (raw == null) return [];
     final list = _decodeList(raw);
     if (list == null) return [];
@@ -161,6 +191,7 @@ class StorageService {
           _unopenedProfiles[profile.id] = sealed;
         }
       }
+      profile.enablePassword = await _readEnable(json, profile.id, _unopenedProfileEnable);
       profiles.add(profile);
     }
     return profiles;
@@ -185,6 +216,8 @@ class StorageService {
       } else if (_unopenedProfiles.containsKey(p.id)) {
         json[_kPasswordEnc] = _unopenedProfiles[p.id];
       }
+      if (p.enablePasswordCleared) _unopenedProfileEnable.remove(p.id);
+      await _sealEnable(json, p.id, _unopenedProfileEnable);
       encoded.add(json);
     }
     await prefs.setString(_kProfiles, jsonEncode(encoded));
@@ -221,15 +254,8 @@ class StorageService {
       } else if (connection.password.isNotEmpty) {
         needsPasswordMigration = true;
       }
-      final sealedEnable = json[_kEnablePasswordEnc] as String?;
-      if (sealedEnable != null) {
-        try {
-          connection.enablePassword = await _vault.decrypt(sealedEnable, '${connection.id}:enable');
-        } catch (error) {
-          debugPrint('A saved enable password could not be decrypted: ${error.runtimeType}');
-          _unopenedEnable[connection.id] = sealedEnable;
-        }
-      } else if (connection.enablePassword.isNotEmpty) {
+      connection.enablePassword = await _readEnable(json, connection.id, _unopenedEnable);
+      if (json[_kEnablePasswordEnc] == null && connection.enablePassword.isNotEmpty) {
         needsPasswordMigration = true;
       }
       connections.add(connection);
@@ -278,18 +304,8 @@ class StorageService {
       } else if (json['rememberPassword'] == true && _unopened.containsKey(id)) {
         json[_kPasswordEnc] = _unopened[id];
       }
-      final enablePassword = json['enablePassword'] as String? ?? '';
-      if (enablePassword.isNotEmpty) {
-        try {
-          json[_kEnablePasswordEnc] = await _vault.encrypt(enablePassword, '$id:enable');
-          json.remove('enablePassword');
-        } catch (error) {
-          debugPrint('An enable password could not be encrypted: ${error.runtimeType}');
-          migrated = false;
-        }
-      } else if (_unopenedEnable.containsKey(id)) {
-        json[_kEnablePasswordEnc] = _unopenedEnable[id];
-      }
+      await _sealEnable(json, id, _unopenedEnable);
+      if (json.containsKey('enablePassword')) migrated = false;
       encoded.add(json);
     }
     if (!await prefs.setString(_kConnections, jsonEncode(encoded))) {

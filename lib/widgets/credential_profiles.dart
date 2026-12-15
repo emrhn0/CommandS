@@ -5,6 +5,7 @@ import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../providers/app_state.dart';
 import 'app_dialog.dart';
+import 'credential_password_field.dart';
 import 'ssh_identity_editor.dart';
 
 /// Creates a credential profile, or edits [existing], and saves it. Returns
@@ -29,7 +30,7 @@ class _ProfileDialogState extends State<_ProfileDialog> {
   late final _username = TextEditingController(text: widget.existing?.username ?? '');
   late final _password = TextEditingController(text: widget.existing?.password ?? '');
   late SshIdentity? _identity = widget.existing?.sshIdentity;
-  bool _obscure = true;
+  late final _enablePassword = TextEditingController(text: widget.existing?.enablePassword ?? '');
   String? _error;
 
   @override
@@ -37,6 +38,7 @@ class _ProfileDialogState extends State<_ProfileDialog> {
     _name.dispose();
     _username.dispose();
     _password.dispose();
+    _enablePassword.dispose();
     super.dispose();
   }
 
@@ -51,6 +53,7 @@ class _ProfileDialogState extends State<_ProfileDialog> {
       name: name,
       username: _username.text.trim(),
       password: _password.text,
+      enablePassword: _enablePassword.text,
       sshIdentity: _identity,
     );
     await context.read<AppState>().upsertProfile(profile);
@@ -82,30 +85,30 @@ class _ProfileDialogState extends State<_ProfileDialog> {
             label: 'Username',
             child: TextField(key: const Key('profile-username'), controller: _username),
           ),
-          LabeledField(
+          CredentialPasswordField(
             label: 'Password',
-            child: TextField(
-              key: const Key('profile-password'),
-              controller: _password,
-              obscureText: _obscure,
-              decoration: InputDecoration(
-                hintText: tr('Ask on connect'),
-                suffixIcon: IconButton(
-                  icon: Icon(_obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16),
-                  tooltip: _obscure ? tr('Show password') : tr('Hide password'),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-                  onPressed: () => setState(() => _obscure = !_obscure),
-                ),
-              ),
-              onSubmitted: (_) => _save(),
-            ),
+            fieldKey: const Key('profile-password'),
+            controller: _password,
+            hint: 'Ask on connect',
+            onSubmitted: (_) => _save(),
+          ),
+          CredentialPasswordField(
+            label: 'Enable password',
+            fieldKey: const Key('profile-enable-password'),
+            controller: _enablePassword,
+            hint: 'Optional',
+            onSubmitted: (_) => _save(),
           ),
           Text(
-            tr('The password is encrypted on this computer, like a connection\'s.'),
+            tr('SSH connections use this enable password unless they have their own.'),
             style: TextStyle(fontSize: 11.5, color: Theme.of(context).textTheme.bodySmall?.color),
           ),
+          const SizedBox(height: 10),
           SshIdentityField(identity: _identity, onChanged: (value) => setState(() => _identity = value)),
+          Text(
+            tr('Passwords are encrypted on this computer.'),
+            style: TextStyle(fontSize: 11.5, color: Theme.of(context).textTheme.bodySmall?.color),
+          ),
         ],
       ),
       actions: [
@@ -133,7 +136,7 @@ class CredentialProfilesPanel extends StatelessWidget {
         body: Text(
           uses == 0
               ? tr('No connection uses this profile.')
-              : tr('{count} connections use it. They keep working: each takes its user name and password as its own.',
+              : tr('{count} connections will keep the credentials they use now.',
                   {'count': uses}),
           style: const TextStyle(fontSize: 13, height: 1.45),
         ),
@@ -160,8 +163,8 @@ class CredentialProfilesPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          tr('One user name and password for many connections. Change the password here, and every connection '
-              'using the profile has it. Pick a profile in a connection\'s Credentials.'),
+          tr('Share a username, password, SSH key and optional enable password across connections. '
+              'Select a profile under Credentials when editing a connection.'),
           style: TextStyle(fontSize: 12.5, color: dim, height: 1.45),
         ),
         const SizedBox(height: 12),
