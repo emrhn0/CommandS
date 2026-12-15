@@ -41,7 +41,7 @@ flutter run -d macos
 | `lib/widgets/credential_profiles.dart` | Credential profiles: a user name and password shared by connections (`SavedConnection.credentialProfileId`). `AppState.resolved` gives the login a connection uses; the saved connection keeps its own fields. |
 | `lib/widgets/folder_style_dialogs.dart` | New folder and folder colour dialogs. `FolderKind` (Network blue, Firewall orange, System green) owns its colour: no plain colour may take it, and `setFolderColor` with one turns the folder into that kind. |
 | `lib/widgets/terminal_search.dart` | Search in a terminal (magnifier, Ctrl+Shift+F), marking matches with xterm highlights. |
-| `lib/widgets/quick_search.dart` | Quick search over connections and folders (title bar, Ctrl+K outside a terminal, Ctrl+Shift+K inside one: Ctrl+K belongs to the session). |
+| `lib/widgets/quick_search.dart` | Quick search over connections and folders (title bar or the configured shortcut, Ctrl+K by default, including in terminals). Remap to Ctrl+Shift+K to pass Ctrl+K through to the session. |
 | `lib/services/host_keys.dart` | Forgets a changed SSH host key with `ssh-keygen -R`, after the user says so from the bar. |
 | `lib/services/pty_session.dart` | SSH session: OpenSSH (plink fallback) in ConPTY/forkpty, reach check, `login as:` prompt, output batching, device detection hook. |
 | `lib/services/device_detect.dart` | Works out the device kind (Linux, VMware, Palo Alto, Fortinet, Cisco, Aruba, Huawei, Windows) from the SSH identification line and the first output. |

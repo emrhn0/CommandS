@@ -33,7 +33,6 @@ import 'terminal_clipboard.dart';
 import 'terminal_drag_select.dart';
 import 'edge_hover_scrollbar.dart';
 import 'terminal_search.dart';
-import 'quick_search.dart';
 import 'sftp_browser.dart';
 import 'sftp_window.dart';
 import 'threshold_draggable.dart';
@@ -2212,15 +2211,6 @@ class _TerminalPaneState extends State<_TerminalPane> {
             keyboard.isControlPressed && keyboard.isShiftPressed &&
             !keyboard.isAltPressed) {
           _searchOpen.value = true;
-          return KeyEventResult.handled;
-        }
-        // Ctrl+K stays the session's (delete to end of line); with Shift it
-        // opens quick search, as Ctrl+K does outside a terminal.
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.keyK &&
-            keyboard.isControlPressed && keyboard.isShiftPressed &&
-            !keyboard.isAltPressed) {
-          showQuickSearch(context);
           return KeyEventResult.handled;
         }
         if (session is PtySessionController &&

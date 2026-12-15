@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:xterm/xterm.dart' show TerminalView;
 
 import '../app_version.dart';
 import '../providers/app_state.dart';
@@ -46,37 +45,18 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && context.read<AppState>().storageLoadFailed) _offerRestore();
     });
-    HardwareKeyboard.instance.addHandler(_onKey);
-    FocusManager.instance.addEarlyKeyEventHandler(_onSidebarKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_onKey);
   }
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
-    FocusManager.instance.removeEarlyKeyEventHandler(_onSidebarKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     super.dispose();
   }
 
-  /// The default Ctrl+K searches outside a terminal. Inside one it belongs
-  /// to the session; Ctrl+Shift+K remains its search shortcut.
-  bool _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent) return false;
-    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return false;
-    final keyboard = HardwareKeyboard.instance;
-    final app = context.read<AppState>();
-    final command = app.commandFor(event, keyboard);
-    if (command == null || command == AppCommandId.toggleSidebar || !app.canRunCommand(command)) return false;
-    if (command == AppCommandId.quickSearch && event.logicalKey == LogicalKeyboardKey.keyK &&
-        !keyboard.isShiftPressed) {
-      final focused = FocusManager.instance.primaryFocus?.context;
-      if (focused != null && focused.findAncestorWidgetOfExactType<TerminalView>() != null) return false;
-    }
-    unawaited(_runCommand(command));
-    return true;
-  }
-
-  // Catch this key before xterm turns it into input for the remote machine.
-  KeyEventResult _onSidebarKey(KeyEvent event) {
+  // Handle configured shortcuts before xterm sends them to the remote host.
+  // Consume repeats too, but run each command only once per press.
+  KeyEventResult _onKey(KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
@@ -84,17 +64,11 @@ class _HomeScreenState extends State<HomeScreen> {
       return KeyEventResult.ignored;
     }
     final app = context.read<AppState>();
-    final keyboard = HardwareKeyboard.instance;
-    final hotkey = app.hotkeyFor(AppCommandId.toggleSidebar);
-    if (hotkey?.matches(event, keyboard, includeRepeats: true) != true) {
+    final command = app.commandFor(event, HardwareKeyboard.instance);
+    if (command == null || !app.canRunCommand(command)) {
       return KeyEventResult.ignored;
     }
-    if (event is KeyDownEvent) {
-      if (app.commandFor(event, keyboard) != AppCommandId.toggleSidebar) {
-        return KeyEventResult.ignored;
-      }
-      unawaited(_runCommand(AppCommandId.toggleSidebar));
-    }
+    if (event is KeyDownEvent) unawaited(_runCommand(command));
     return KeyEventResult.handled;
   }
 
@@ -107,8 +81,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final chosen = await showCommandPalette(context);
         if (chosen != null && mounted) await _runCommand(chosen);
       case AppCommandId.quickSearch:
-        // Where the mouse is, so the eye need not travel to the title bar.
-        await showQuickSearch(context, at: lastPointerPosition);
+        await showQuickSearch(context);
       case AppCommandId.settings:
         await showSettings(context);
       case AppCommandId.toggleSidebar:
@@ -157,42 +130,35 @@ class _HomeScreenState extends State<HomeScreen> {
     final width = context.select<AppState, double>((a) => a.sidebarWidth);
     final sidebarVisible = context.select<AppState, bool>((a) => a.sidebarVisible);
     return Scaffold(
-      // Remembers where the mouse is, for Ctrl+K to open there.
-      body: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerHover: (e) => lastPointerPosition = e.position,
-        onPointerMove: (e) => lastPointerPosition = e.position,
-        onPointerDown: (e) => lastPointerPosition = e.position,
-        child: LayoutBuilder(
-          builder: (context, bounds) {
-            final sidebarSpace = bounds.maxWidth - 340 - _sidebarGripWidth;
-            // The panel's fixed rows need 253 px on Windows, a little less on macOS.
-            final sidebarFits = sidebarSpace >= AppState.minSidebarWidth &&
-                bounds.maxHeight >= 260;
-            final showSidebar = sidebarVisible && sidebarFits;
-            // At the size of a title strip, there is no room for pane
-            // controls. The session controllers keep running in AppState.
-            final showBody = bounds.maxWidth >= 250 && bounds.maxHeight >= 140;
-            return Stack(
-              children: [
-                _buildLayout(
-                  context,
-                  width: showSidebar ? width.clamp(0.0, sidebarSpace) : 0,
-                  sidebarVisible: showSidebar,
-                  showBody: showBody,
-                  showSearch: bounds.maxWidth >= 460,
-                  // A very short window keeps its height for the list.
-                  showWorkspace: bounds.maxHeight >= 400,
+      body: LayoutBuilder(
+        builder: (context, bounds) {
+          final sidebarSpace = bounds.maxWidth - 340 - _sidebarGripWidth;
+          // The panel's fixed rows need 253 px on Windows, a little less on macOS.
+          final sidebarFits = sidebarSpace >= AppState.minSidebarWidth &&
+              bounds.maxHeight >= 260;
+          final showSidebar = sidebarVisible && sidebarFits;
+          // At the size of a title strip, there is no room for pane
+          // controls. The session controllers keep running in AppState.
+          final showBody = bounds.maxWidth >= 250 && bounds.maxHeight >= 140;
+          return Stack(
+            children: [
+              _buildLayout(
+                context,
+                width: showSidebar ? width.clamp(0.0, sidebarSpace) : 0,
+                sidebarVisible: showSidebar,
+                showBody: showBody,
+                showSearch: bounds.maxWidth >= 460,
+                // A very short window keeps its height for the list.
+                showWorkspace: bounds.maxHeight >= 400,
+              ),
+              if (showBody && !showSidebar)
+                Positioned(
+                  top: 0, bottom: 0, left: 0,
+                  child: _CollapsedSidebarRail(canExpand: sidebarFits),
                 ),
-                if (showBody && !showSidebar)
-                  Positioned(
-                    top: 0, bottom: 0, left: 0,
-                    child: _CollapsedSidebarRail(canExpand: sidebarFits),
-                  ),
-              ],
-            );
-          },
-        ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -418,6 +384,7 @@ class _TitleSearchBoxState extends State<_TitleSearchBox> {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
+    final shortcut = context.select<AppState, Hotkey?>((app) => app.hotkeyFor(AppCommandId.quickSearch));
     final accent = Theme.of(context).colorScheme.primary;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -448,7 +415,13 @@ class _TitleSearchBoxState extends State<_TitleSearchBox> {
                   style: TextStyle(fontSize: 12, color: palette.textDim),
                 ),
               ),
-              Text(Platform.isMacOS ? '⌘K' : 'Ctrl K', style: TextStyle(fontSize: 10.5, color: palette.textDim.withValues(alpha: 0.8))),
+              if (shortcut != null)
+                Text(
+                  Platform.isMacOS && shortcut == AppCommand.of(AppCommandId.quickSearch).defaultHotkey
+                      ? '⌘K'
+                      : shortcut.label.replaceAll(' + ', ' '),
+                  style: TextStyle(fontSize: 10.5, color: palette.textDim.withValues(alpha: 0.8)),
+                ),
             ],
           ),
         ),
