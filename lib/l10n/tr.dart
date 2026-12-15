@@ -470,6 +470,12 @@ const turkish = <String, String>{
   'Run this command?': 'Bu komut çalıştırılsın mı?',
   'Create this folder?': 'Bu klasör oluşturulsun mu?',
   'Save these connections?': 'Bu bağlantılar kaydedilsin mi?',
+  'Share this folder’s contents?': 'Bu klasörün içeriği paylaşılsın mı?',
+  'Share once': 'Bir kez paylaş',
+  'Move these connections?': 'Bu bağlantılar taşınsın mı?',
+  'Move': 'Taşı',
+  'Share subfolder names and the IDs, names, addresses, ports and protocols of connections directly in this folder. No credentials or SSH access are shared.':
+      'Ajan, alt klasör adlarını ve doğrudan bu klasördeki bağlantıların kimliklerini, adlarını, adreslerini, portlarını ve protokollerini görecek. Giriş bilgileri paylaşılmaz ve SSH erişimi verilmez.',
   'Requested by the connected MCP agent.': 'Bağlı MCP aracısı bu işlemi istedi.',
   'The connected agent wants to run this on {name} (shown to it as {alias}).':
       'Bağlı ajan bunu {name} üzerinde çalıştırmak istiyor (ona {alias} olarak görünüyor).',

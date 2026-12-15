@@ -474,6 +474,12 @@ const german = <String, String>{
   'Run this command?': 'Diesen Befehl ausführen?',
   'Create this folder?': 'Diesen Ordner erstellen?',
   'Save these connections?': 'Diese Verbindungen speichern?',
+  'Share this folder’s contents?': 'Inhalt dieses Ordners freigeben?',
+  'Share once': 'Einmal freigeben',
+  'Move these connections?': 'Diese Verbindungen verschieben?',
+  'Move': 'Verschieben',
+  'Share subfolder names and the IDs, names, addresses, ports and protocols of connections directly in this folder. No credentials or SSH access are shared.':
+      'Der Agent sieht die Namen der Unterordner sowie IDs, Namen, Adressen, Ports und Protokolle der Verbindungen direkt in diesem Ordner. Er erhält keine Anmeldedaten und keinen SSH-Zugriff.',
   'Requested by the connected MCP agent.': 'Vom verbundenen MCP-Agenten angefordert.',
   'The connected agent wants to run this on {name} (shown to it as {alias}).':
       'Der verbundene Agent möchte dies auf {name} ausführen (für ihn als {alias} sichtbar).',

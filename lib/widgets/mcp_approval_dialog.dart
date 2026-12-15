@@ -38,9 +38,16 @@ Future<bool> askMcpCatalogApproval(
     context: state.context,
     barrierDismissible: false,
     builder: (context) {
-      final addingFolder = approval.connections.isEmpty;
+      final (title, action) = switch (approval.action) {
+        McpCatalogAction.createFolder => (tr('Create this folder?'), tr('Create')),
+        McpCatalogAction.createConnections => (tr('Save these connections?'), tr('Save')),
+        McpCatalogAction.list => (tr('Share this folder’s contents?'), tr('Share once')),
+        McpCatalogAction.move => (tr('Move these connections?'), tr('Move')),
+      };
+      final colors = Theme.of(context).colorScheme;
+      String folder(String path) => path.isEmpty ? tr('No folder (top level)') : path;
       return AlertDialog(
-        title: Text(addingFolder ? tr('Create this folder?') : tr('Save these connections?')),
+        title: Text(title),
         scrollable: true,
         content: SizedBox(
           width: 480,
@@ -50,8 +57,34 @@ Future<bool> askMcpCatalogApproval(
             children: [
               Text(tr('Requested by the connected MCP agent.')),
               const SizedBox(height: 12),
-              Text(tr('Folder')),
-              SelectableText(approval.path.isEmpty ? tr('No folder (top level)') : approval.path.join(' › ')),
+              if (approval.workspace case final name?) ...[
+                Row(children: [
+                  Icon(Icons.workspaces_outline, size: 16, color: colors.primary),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(name.isEmpty ? tr('My workspace') : name,
+                      style: const TextStyle(fontWeight: FontWeight.w600))),
+                ]),
+                const SizedBox(height: 12),
+              ],
+              if (approval.action != McpCatalogAction.move) ...[
+                Text(tr('Folder')),
+                SelectableText(folder(approval.path.join(' › '))),
+              ],
+              if (approval.action == McpCatalogAction.list) ...[
+                const SizedBox(height: 12),
+                Text(tr('Share subfolder names and the IDs, names, addresses, ports and protocols of connections directly in this folder. No credentials or SSH access are shared.')),
+              ],
+              for (final move in approval.moves) ...[
+                const Divider(height: 20),
+                SelectableText(move.connection, style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 6),
+                Text(folder(move.source)),
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Icon(Icons.subdirectory_arrow_right, size: 18, color: colors.primary),
+                  const SizedBox(width: 6),
+                  Expanded(child: Text(folder(move.destination), style: TextStyle(color: colors.primary))),
+                ]),
+              ],
               if (approval.kind case final kind?) Text(tr(kind.label)),
               for (final connection in approval.connections)
                 Padding(
@@ -65,7 +98,7 @@ Future<bool> askMcpCatalogApproval(
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: Text(tr('Cancel'))),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(addingFolder ? tr('Create') : tr('Save')),
+            child: Text(action),
           ),
         ],
       );

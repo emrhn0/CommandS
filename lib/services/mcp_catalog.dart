@@ -1,18 +1,48 @@
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 
 import '../models/models.dart';
 import '../providers/app_state.dart';
 import 'mcp_command_policy.dart' show hasHiddenCharacters;
 
-/// A preview of the local records an agent wants to add.
+enum McpCatalogAction { createFolder, createConnections, list, move }
+
+typedef McpMovePreview = ({String connection, String source, String destination});
+
+typedef _PendingMove = ({
+  SavedConnection connection,
+  String? source,
+  String? target,
+  List<String> path,
+  McpMovePreview preview,
+});
+
+/// A snapshot of the records and paths shown in the local approval dialog.
 class McpCatalogApproval {
-  const McpCatalogApproval({required this.path, this.connections = const [], this.kind});
+  const McpCatalogApproval({
+    this.action = McpCatalogAction.createConnections,
+    this.path = const [],
+    this.connections = const [],
+    this.kind,
+    this.workspace,
+    this.moves = const [],
+  });
+  final McpCatalogAction action;
+  final String? workspace;
+  final List<McpMovePreview> moves;
   final List<String> path;
   final List<String> connections;
   final FolderKind? kind;
 }
 
-/// Saves catalog entries without opening sessions or granting MCP access.
+class _FolderError extends StateError {
+  _FolderError(this.status, super.message);
+  final String status;
+}
+
+/// Catalog operations never open sessions or grant SSH access.
 class McpCatalog {
   McpCatalog(this.app, this.approve);
 
@@ -22,6 +52,149 @@ class McpCatalog {
   int _generation = 0;
 
   void revokePendingRequests() => _generation++;
+
+  // The same saved ID can be imported into two workspaces. Keep the catalog
+  // handle stable across moves, distinct from both the stored ID and SSH aliases.
+  String _catalogId(String workspace, SavedConnection c) {
+    final digest = sha256.convert(utf8.encode(jsonEncode([workspace, c.id])));
+    return 'cat_${base64Url.encode(digest.bytes.sublist(0, 12))}';
+  }
+
+  // Imported data can contain duplicate IDs. Never choose one by list order.
+  Map<String, SavedConnection?> _catalogIndex(String workspace) {
+    final index = <String, SavedConnection?>{};
+    for (final c in app.connections) {
+      final id = _catalogId(workspace, c);
+      index[id] = index.containsKey(id) ? null : c;
+    }
+    return index;
+  }
+
+  Future<Map<String, Object>> listCatalog(Map<String, dynamic> args) async {
+    final generation = _generation;
+    _checkKeys(args, const {'folder_path'});
+    final path = _path(args['folder_path'], allowRoot: true);
+    await _checkStorage();
+    final workspace = app.workspaces.current;
+    await _confirm(McpCatalogApproval(
+      action: McpCatalogAction.list, workspace: workspace.name, path: path,
+    ));
+    late Map<String, Object> result;
+    await _whileOpen(workspace.id, generation, () async {
+      final folder = _resolve(path);
+      result = {
+        'folder_path': path,
+        'folders': [for (final f in app.folders) if (f.parentId == folder) f.name],
+        'connections': [
+          for (final c in app.connections)
+            if (c.folderId == folder)
+              {
+                'connection_id': _catalogId(workspace.id, c),
+                'name': c.name,
+                'host': c.host,
+                'port': c.port,
+                'protocol': c.protocol.name,
+              },
+        ],
+      };
+    });
+    return result;
+  }
+
+  McpMovePreview _preview(SavedConnection c, String? destination) => (
+    connection: '${c.name} — ${c.protocol.label} ${c.host}:${c.port}',
+    source: app.folderNamesOf(c.folderId).join(' › '),
+    destination: app.folderNamesOf(destination).join(' › '),
+  );
+
+  Future<Map<String, Object>> moveConnections(Map<String, dynamic> args) async {
+    final generation = _generation;
+    _checkKeys(args, const {'moves'});
+    final rows = args['moves'];
+    if (rows is! List || rows.isEmpty || rows.length > 100) {
+      throw ArgumentError('moves must contain 1 to 100 entries.');
+    }
+    await _checkStorage();
+    final workspace = app.workspaces.current;
+    final byId = _catalogIndex(workspace.id);
+    final counts = <String, int>{};
+    for (final row in rows) {
+      if (row case {'connection_id': final String id}) {
+        counts.update(id.trim(), (n) => n + 1, ifAbsent: () => 1);
+      }
+    }
+    final results = <Map<String, String>>[];
+    final pending = <int, _PendingMove>{};
+    for (final (index, row) in rows.indexed) {
+      final result = <String, String>{};
+      results.add(result);
+      try {
+        if (row is! Map<String, dynamic>) throw ArgumentError();
+        final id = _text(row['connection_id'], 'connection_id');
+        result['connection_id'] = id;
+        _checkKeys(row, const {'connection_id', 'destination_folder_path'});
+        final path = _path(row['destination_folder_path'], allowRoot: true);
+        final c = byId[id];
+        if (counts[id] != 1) {
+          result['status'] = 'duplicate_connection_id';
+        } else if (c == null) {
+          result['status'] = byId.containsKey(id) ? 'connection_ambiguous' : 'connection_not_found';
+        } else {
+          final target = _resolve(path);
+          if (c.folderId == target) {
+            result['status'] = 'already_in_destination';
+          } else {
+            pending[index] = (
+              connection: c, source: c.folderId, target: target, path: path, preview: _preview(c, target),
+            );
+          }
+        }
+      } on ArgumentError {
+        result['status'] = 'invalid_move';
+      } on _FolderError catch (error) {
+        result['status'] = error.status;
+      }
+    }
+    if (pending.isEmpty) return {'results': results};
+    await _confirm(McpCatalogApproval(
+      action: McpCatalogAction.move,
+      workspace: workspace.name,
+      moves: [for (final move in pending.values) move.preview],
+    ));
+    await _whileOpen(workspace.id, generation, () async {
+      final current = _catalogIndex(workspace.id);
+      final destinations = <SavedConnection, String?>{};
+      for (final entry in pending.entries) {
+        final result = results[entry.key];
+        final move = entry.value;
+        final c = move.connection;
+        try {
+          if (_resolve(move.path) != move.target) {
+            result['status'] = 'destination_changed';
+          } else if (current[result['connection_id']] != c || c.folderId != move.source ||
+              _preview(c, move.target) != move.preview) {
+            result['status'] = 'connection_changed';
+          } else {
+            destinations[c] = move.target;
+            result['status'] = 'moved';
+          }
+        } on _FolderError catch (error) {
+          result['status'] = error.status;
+        }
+      }
+      await app.moveConnectionsToFolders(destinations);
+    });
+    return {'results': results};
+  }
+
+  // Do not hold the workspace lock while the user is deciding.
+  Future<void> _whileOpen(String workspace, int generation, Future<void> Function() run) async {
+    final open = await app.workspaces.whileOpen(workspace, () async {
+      _checkGeneration(generation);
+      await run();
+    });
+    if (!open) throw StateError('The active workspace changed. Retry the request.');
+  }
 
   Future<Map<String, Object>> createFolder(Map<String, dynamic> args) async {
     final generation = _generation;
@@ -37,7 +210,7 @@ class McpCatalog {
     final name = path.last;
     final existing = _findFolder(parent, name);
     if (existing != null) return {'created': false};
-    await _confirm(McpCatalogApproval(path: path, kind: kind));
+    await _confirm(McpCatalogApproval(action: McpCatalogAction.createFolder, path: path, kind: kind));
     _checkGeneration(generation);
     if (_resolve(parentPath) != parent) throw StateError('The parent folder changed. Retry the request.');
     if (_findFolder(parent, name) != null) return {'created': false};
@@ -113,7 +286,7 @@ class McpCatalog {
     for (final part in path) {
       final folder = _findFolder(parent, part);
       if (folder == null) {
-        throw StateError('Folder path not found. Create the missing folder first.');
+        throw _FolderError('destination_not_found', 'Folder path not found. Create the missing folder first.');
       }
       parent = folder.id;
     }
@@ -124,7 +297,7 @@ class McpCatalog {
     final matches = app.folders.where(
       (f) => f.parentId == parent && f.name.trim().toLowerCase() == name.toLowerCase(),
     );
-    if (matches.length > 1) throw StateError('The folder path is ambiguous.');
+    if (matches.length > 1) throw _FolderError('destination_ambiguous', 'The folder path is ambiguous.');
     return matches.firstOrNull;
   }
 
