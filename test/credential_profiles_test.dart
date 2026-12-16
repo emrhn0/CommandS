@@ -29,22 +29,62 @@ void main() {
 
   test('a profile password is stored encrypted and comes back', () async {
     final storage = StorageService();
-    await storage.saveProfiles([CredentialProfile(name: 'Network admin', username: 'user1', password: 'example-secret')]);
+    expect(CredentialProfile.fromJson({'id': 'old'}).enablePassword, isEmpty);
+    await storage.saveProfiles([CredentialProfile(
+      name: 'Network admin', username: 'user1', password: 'example-secret', enablePassword: 'example-enable',
+    )]);
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('commands.credentialProfiles')!;
     expect(raw, isNot(contains('example-secret')));
     final stored = (jsonDecode(raw) as List).single as Map;
     expect(stored['password'], '');
     expect(stored['passwordEnc'], isNotNull);
+    expect(raw, isNot(contains('example-enable')));
+    expect(stored.containsKey('enablePassword'), isFalse);
+    expect(stored['enablePasswordEnc'], isNotNull);
+    expect(stored['enablePasswordEnc'], isNot(stored['passwordEnc']));
     final loaded = (await StorageService().loadProfiles()).single;
     expect(loaded.username, 'user1');
     expect(loaded.password, 'example-secret');
+    expect(loaded.enablePassword, 'example-enable');
+  });
+
+  testWidgets('SSH inherits enable without copying it into the saved connection', (tester) async {
+    final app = AppState();
+    await app.ready;
+    addTearDown(app.dispose);
+    final profile = CredentialProfile(name: 'Lab', password: 'example-login', enablePassword: 'example-enable');
+    await app.upsertProfile(profile);
+    final conn = SavedConnection(name: 'DEVICE-01', host: '192.0.2.10', credentialProfileId: profile.id);
+    await app.upsertConnection(conn);
+    expect(app.exportAll(passwordIds: {}), isNot(contains('example-enable')));
+    expect(app.exportAll(passwordIds: {conn.id}), contains('example-enable'));
+    await app.openConnection(conn);
+    final session = app.tabs.single.controller as PtySessionController;
+    addTearDown(session.dispose);
+    expect(session.connectionForDuplicate().enablePassword, 'example-enable');
+    expect(conn.enablePassword, isEmpty);
+    await app.upsertProfile(CredentialProfile(id: profile.id, name: 'Lab', enablePassword: 'example-new'));
+    expect(app.resolved(conn).enablePassword, 'example-new');
+    session.reconnect(credentials: app.resolved(conn));
+    expect(session.connectionForDuplicate().enablePassword, 'example-new');
+    for (final protocol in [ConnectionProtocol.rdp, ConnectionProtocol.telnet, ConnectionProtocol.serial]) {
+      final other = SavedConnection(
+        name: 'DEVICE-02', host: '192.0.2.11', protocol: protocol, credentialProfileId: profile.id,
+      );
+      expect(app.resolved(other).enablePassword, isEmpty);
+    }
+    await app.deleteProfile(profile.id);
+    expect(conn.enablePassword, 'example-new');
+    expect((await StorageService().loadConnections()).single.enablePassword, 'example-new');
   });
 
   testWidgets('a connection with a profile logs in with the profile, and its own fields stay', (tester) async {
     final app = AppState();
     await tester.pump();
-    final profile = CredentialProfile(name: 'Network admin', username: 'user1', password: 'example-secret');
+    final profile = CredentialProfile(
+      name: 'Network admin', username: 'user1', password: 'example-secret', enablePassword: 'profile-enable',
+    );
     await app.upsertProfile(profile);
     final conn = SavedConnection(
       name: 'DEVICE-01', host: '192.0.2.10', username: 'old-user', password: 'old', rememberPassword: true,
@@ -128,6 +168,11 @@ void main() {
     await tester.enterText(find.byKey(const Key('profile-name')), 'Network admin');
     await tester.enterText(find.byKey(const Key('profile-username')), 'user1');
     await tester.enterText(find.byKey(const Key('profile-password')), 'example-secret');
+    final enable = find.byKey(const Key('profile-enable-password'));
+    expect(tester.widget<TextField>(enable).obscureText, isTrue);
+    await tester.enterText(enable, 'example-enable ');
+    await tester.pump();
+    expect(find.text('Password ends with a space.'), findsOneWidget);
     await tester.tap(find.byKey(const Key('profile-save')));
     await tester.pumpAndSettle();
 
@@ -135,11 +180,16 @@ void main() {
     expect(find.text('Profile: Network admin'), findsOneWidget);
     expect(find.text('Username'), findsNothing, reason: 'the profile supplies it');
     expect(find.textContaining('Logs in as user1'), findsOneWidget);
+    final override = tester.widget<TextField>(find.byKey(const Key('enable-password-field')));
+    expect(override.controller!.text, isEmpty);
+    expect(override.decoration!.hintText, 'Use profile enable password');
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Save'));
     await tester.pumpAndSettle();
     final saved = app.connections.single;
     expect(saved.credentialProfileId, app.credentialProfiles.single.id);
+    expect(saved.enablePassword, isEmpty);
+    expect(app.resolved(saved).enablePassword, 'example-enable ');
     expect(saved.username, 'old-user', reason: 'its own user name is kept for later');
     app.dispose();
   });
@@ -150,13 +200,31 @@ void main() {
     addTearDown(tester.view.reset);
     final app = AppState();
     await tester.pump();
-    await app.upsertProfile(CredentialProfile(name: 'Network admin', username: 'user1'));
+    await app.upsertProfile(CredentialProfile(
+      name: 'Network admin', username: 'user1', password: 'example-login', enablePassword: 'example-enable',
+    ));
     await tester.pumpWidget(ChangeNotifierProvider.value(
       value: app,
       child: MaterialApp(theme: AppTheme.light(), home: const Scaffold(body: CredentialProfilesPanel())),
     ));
     await tester.pump();
     expect(find.textContaining('Network admin'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.edit_outlined));
+    await tester.pumpAndSettle();
+    final enable = find.byKey(const Key('profile-enable-password'));
+    expect(tester.widget<TextField>(enable).controller!.text, 'example-enable');
+    await tester.tap(find.descendant(of: enable, matching: find.byTooltip('Show password')));
+    await tester.pump();
+    expect(tester.widget<TextField>(enable).obscureText, isFalse);
+    expect(tester.widget<TextField>(find.byKey(const Key('profile-password'))).obscureText, isTrue);
+    await tester.enterText(enable, '');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('profile-save')));
+    await tester.pumpAndSettle();
+    final edited = (await StorageService().loadProfiles()).single;
+    expect(edited.enablePassword, isEmpty);
+    expect(edited.enablePasswordCleared, isTrue);
+    expect(edited.password, 'example-login');
     await tester.tap(find.byKey(const Key('profile-add')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('profile-name')), 'Lab');

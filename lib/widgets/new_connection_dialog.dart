@@ -8,6 +8,7 @@ import '../providers/app_state.dart';
 import '../services/serial_session.dart';
 import 'app_dialog.dart';
 import 'app_select.dart';
+import 'credential_password_field.dart';
 import 'credential_profiles.dart';
 import 'device_icon.dart';
 import 'folder_picker.dart';
@@ -71,8 +72,6 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
   final _password = TextEditingController();
   final _enablePassword = TextEditingController();
   final _domain = TextEditingController();
-  bool _obscure = true;
-  bool _obscureEnable = true;
   String? _folderId;
   ConnectionProtocol _protocol = ConnectionProtocol.ssh;
   bool _rdpClipboard = true;
@@ -308,74 +307,16 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
     }
   }
 
-  Widget _secretField({
-    required String label,
-    required TextEditingController controller,
-    required bool obscure,
-    required VoidCallback onToggle,
-    required String hint,
-    Key? fieldKey,
-  }) => LabeledField(
-    label: label,
-    child: ValueListenableBuilder<TextEditingValue>(
-      valueListenable: controller,
-      builder: (context, value, _) {
-        final warnings = [
-          if (value.text.startsWith(' ')) tr('Password starts with a space.'),
-          if (value.text.endsWith(' ')) tr('Password ends with a space.'),
-        ];
-        final warningColor = Theme.of(context).colorScheme.error;
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              key: fieldKey,
-              controller: controller,
-              obscureText: obscure,
-              decoration: InputDecoration(
-                hintText: tr(hint),
-                suffixIcon: IconButton(
-                  icon: Icon(obscure ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 16),
-                  tooltip: obscure ? tr('Show password') : tr('Hide password'),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-                  style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                  onPressed: onToggle,
-                ),
-              ),
-            ),
-            for (final warning in warnings)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(Icons.warning_amber_rounded, size: 14, color: warningColor),
-                    const SizedBox(width: 4),
-                    Expanded(child: Text(warning, style: TextStyle(fontSize: 11, color: warningColor))),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
-    ),
-  );
-
-  Widget _passwordField() => _secretField(
+  Widget _passwordField() => CredentialPasswordField(
     label: 'Password',
     controller: _password,
-    obscure: _obscure,
-    onToggle: () => setState(() => _obscure = !_obscure),
     hint: 'Ask on connect',
   );
 
-  Widget _enablePasswordField() => _secretField(
+  Widget _enablePasswordField({bool inherit = false}) => CredentialPasswordField(
     label: 'Enable password',
     controller: _enablePassword,
-    obscure: _obscureEnable,
-    onToggle: () => setState(() => _obscureEnable = !_obscureEnable),
-    hint: 'Optional',
+    hint: inherit ? 'Use profile enable password' : 'Optional',
     fieldKey: const ValueKey('enable-password-field'),
   );
 
@@ -542,7 +483,7 @@ class _ConnectionDialogState extends State<_ConnectionDialog> {
           ],
           ],
           if (_protocol == ConnectionProtocol.ssh)
-            profile != null ? _enablePasswordField() : Row(
+            profile != null ? _enablePasswordField(inherit: profile.enablePassword.isNotEmpty) : Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(child: _enablePasswordField()),

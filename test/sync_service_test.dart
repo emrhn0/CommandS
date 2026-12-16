@@ -239,6 +239,28 @@ void main() {
     expect(server.secrets['connection:c1'], {'password': 'example-pass'});
   });
 
+  test('profile enable passwords sync separately and can be removed without losing login', () async {
+    final server = FakeServer();
+    final a = Device(server);
+    a.data.profiles.add(CredentialProfile(
+      id: 'p1', name: 'Lab', password: 'example-login', enablePassword: 'example-enable',
+    ));
+    await a.sync.sync();
+    expect(server.rows['profile:p1']!.payload, isNot(contains('example-')));
+    expect(server.secrets['profile:p1'], {'password': 'example-login', 'enablePassword': 'example-enable'});
+    final b = Device(server);
+    await b.sync.sync();
+    expect(b.data.profiles.single.enablePassword, 'example-enable');
+    a.data.profiles.single
+      ..enablePassword = ''
+      ..enablePasswordCleared = true;
+    await a.sync.sync();
+    await b.sync.sync();
+    expect(server.secrets['profile:p1'], {'password': 'example-login'});
+    expect(b.data.profiles.single.enablePassword, isEmpty);
+    expect(b.data.profiles.single.password, 'example-login');
+  });
+
   test('a second computer keeps its own items, gains the others, with passwords', () async {
     final server = FakeServer();
     final a = Device(server, data: _data(connections: [_conn('c1', password: 'example-pass-a')]));

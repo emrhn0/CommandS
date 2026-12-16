@@ -103,7 +103,7 @@ class PtySessionController with TerminalRecording {
   String _username;
   String _savedUsername;
   String _password;
-  final String _enablePassword;
+  String _enablePassword;
 
   /// Used only in memory to identify a rejected set of saved credentials.
   Digest get sshLoginKey => _loginKey(host, port, _savedUsername, _password, sshIdentity);
@@ -554,6 +554,7 @@ class PtySessionController with TerminalRecording {
       if (_savedUsername != credentials.username) _username = credentials.username;
       _savedUsername = credentials.username;
       _password = credentials.rememberPassword ? credentials.password : '';
+      _enablePassword = isSsh ? credentials.enablePassword : '';
       sshIdentity = credentials.sshIdentity;
       sshForwardAgent = credentials.sshForwardAgent;
     }

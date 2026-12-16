@@ -404,7 +404,15 @@ class AppState extends ChangeNotifier {
   SavedConnection resolved(SavedConnection conn) {
     final profile = profileOf(conn);
     if (profile == null) return conn;
-    return SavedConnection.fromJson(conn.toJson())
+    return _applyProfile(SavedConnection.fromJson(conn.toJson()), profile);
+  }
+
+  SavedConnection _applyProfile(SavedConnection conn, CredentialProfile profile) {
+    // A switch can override the shared enable password without changing its login.
+    if (conn.protocol == ConnectionProtocol.ssh && conn.enablePassword.isEmpty) {
+      conn.enablePassword = profile.enablePassword;
+    }
+    return conn
       ..password = profile.password
       ..rememberPassword = true
       ..username = profile.username
@@ -416,6 +424,9 @@ class AppState extends ChangeNotifier {
     if (i == -1) {
       credentialProfiles.add(profile);
     } else {
+      final previous = credentialProfiles[i];
+      profile.enablePasswordCleared = profile.enablePassword.isEmpty &&
+          (previous.enablePassword.isNotEmpty || previous.enablePasswordCleared);
       credentialProfiles[i] = profile;
     }
     await _storage.saveProfiles(credentialProfiles);
@@ -431,12 +442,7 @@ class AppState extends ChangeNotifier {
     var changed = false;
     for (final c in connections) {
       if (c.credentialProfileId != id) continue;
-      c
-        ..credentialProfileId = null
-        ..username = profile.username
-        ..password = profile.password
-        ..rememberPassword = true
-        ..sshIdentity = c.protocol == ConnectionProtocol.ssh ? profile.sshIdentity : null;
+      _applyProfile(c, profile).credentialProfileId = null;
       changed = true;
     }
     credentialProfiles.removeWhere((p) => p.id == id);

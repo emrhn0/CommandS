@@ -86,12 +86,12 @@ class SyncData {
 /// back from the server, the local copy's [localOnly] fields are kept.
 class SyncCodec {
   static const localOnly = ['sshIdentity'];
-  static const _connectionSecrets = ['password', 'enablePassword'];
+  static const _credentialSecrets = ['password', 'enablePassword'];
 
   static List<SyncItem> encode(SyncData data) => [
         for (final f in data.folders) SyncItem(kind: SyncKind.folder, id: f.id, payload: f.toJson()),
-        for (final c in data.connections) _connection(c),
-        for (final p in data.profiles) _profile(p),
+        for (final c in data.connections) _credentials(SyncKind.connection, c.id, c.toJson()),
+        for (final p in data.profiles) _credentials(SyncKind.profile, p.id, p.toJson()),
         for (final l in data.layouts) SyncItem(kind: SyncKind.layout, id: l.id, payload: l.toJson()),
         if (data.folderOrder case final ids?)
           SyncItem(kind: SyncKind.order, id: 'folders', payload: {'ids': ids, 'ranked': data.folderRanked}),
@@ -99,26 +99,16 @@ class SyncCodec {
           SyncItem(kind: SyncKind.order, id: 'connections', payload: {'ids': ids, 'ranked': data.connectionRanked}),
       ];
 
-  static SyncItem _connection(SavedConnection c) {
-    final json = c.toJson();
+  static SyncItem _credentials(SyncKind kind, String id, Map<String, dynamic> json) {
     final secrets = <String, String>{};
-    for (final f in _connectionSecrets) {
+    for (final f in _credentialSecrets) {
       final v = json.remove(f) as String? ?? '';
       if (v.isNotEmpty) secrets[f] = v;
     }
     for (final f in localOnly) {
       json.remove(f);
     }
-    return SyncItem(kind: SyncKind.connection, id: c.id, payload: json, secrets: secrets);
-  }
-
-  static SyncItem _profile(CredentialProfile p) {
-    final json = p.toJson();
-    final password = json.remove('password') as String? ?? '';
-    for (final f in localOnly) {
-      json.remove(f);
-    }
-    return SyncItem(kind: SyncKind.profile, id: p.id, payload: json, secrets: {if (password.isNotEmpty) 'password': password});
+    return SyncItem(kind: kind, id: id, payload: json, secrets: secrets);
   }
 
   /// A fingerprint of everything the item holds, secrets included, so a
@@ -159,6 +149,7 @@ class SyncCodec {
         final old = local is CredentialProfile ? local : null;
         final p = CredentialProfile.fromJson(json);
         p.password = item.secrets['password'] ?? old?.password ?? '';
+        p.enablePassword = p.enablePasswordCleared ? '' : item.secrets['enablePassword'] ?? old?.enablePassword ?? '';
         p.sshIdentity = old?.sshIdentity;
         return p;
       case SyncKind.order:
@@ -276,6 +267,9 @@ class SyncMerge {
       final intoProfile = profiles[e.value];
       if (p != null && intoProfile != null) {
         if (intoProfile.password.isEmpty && p.password.isNotEmpty) intoProfile.password = p.password;
+        if (intoProfile.enablePassword.isEmpty && !intoProfile.enablePasswordCleared) {
+          intoProfile.enablePassword = p.enablePassword;
+        }
         intoProfile.sshIdentity ??= p.sshIdentity;
       }
       folders.remove(e.key);

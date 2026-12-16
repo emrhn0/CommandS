@@ -225,17 +225,27 @@ class SavedConnection {
   String get label => '$name - $host';
 }
 
-/// A user name and password kept once and used by many connections, so a
-/// changed password is changed in one place. The password is encrypted in
-/// storage like a connection's.
+/// Credentials shared by connections. The optional enable password is for SSH.
 class CredentialProfile {
-  CredentialProfile({String? id, required this.name, this.username = '', this.password = '', this.sshIdentity})
-      : id = id ?? _uuid.v4();
+  CredentialProfile({
+    String? id,
+    required this.name,
+    this.username = '',
+    this.password = '',
+    this.enablePassword = '',
+    this.enablePasswordCleared = false,
+    this.sshIdentity,
+  }) : id = id ?? _uuid.v4();
 
   String id;
   String name;
   String username;
   String password;
+  String enablePassword;
+
+  /// Sync distinguishes an intentional removal from a legacy profile that
+  /// never had this field. An older client must not erase a local password.
+  bool enablePasswordCleared;
   SshIdentity? sshIdentity;
 
   Map<String, dynamic> toJson({bool includeSshSecrets = false}) => {
@@ -243,6 +253,8 @@ class CredentialProfile {
     'name': name,
     'username': username,
     'password': password,
+    if (enablePassword.isNotEmpty) 'enablePassword': enablePassword,
+    if (enablePassword.isEmpty && enablePasswordCleared) 'enablePasswordCleared': true,
     if (sshIdentity case final identity?) 'sshIdentity': identity.toJson(includeSecrets: includeSshSecrets),
   };
 
@@ -251,6 +263,8 @@ class CredentialProfile {
         name: json['name'] as String? ?? '',
         username: json['username'] as String? ?? '',
         password: json['password'] as String? ?? '',
+        enablePassword: json['enablePassword'] as String? ?? '',
+        enablePasswordCleared: json['enablePasswordCleared'] == true,
         sshIdentity: SshIdentity.fromJson(json['sshIdentity'], includeSecrets: includeSshSecrets),
       );
 }
