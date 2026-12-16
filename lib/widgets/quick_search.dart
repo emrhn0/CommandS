@@ -100,32 +100,26 @@ List<QuickSearchResult> quickSearch(AppState app, String query, {int limit = 40,
   return out;
 }
 
-/// Where the mouse last was over the app window, in global coordinates, so
-/// Ctrl+K can open quick search there. The home screen keeps it up to date.
-Offset? lastPointerPosition;
-
 /// Quick search over every connection and folder (Ctrl+K, or the search box
 /// in the title bar). Enter connects to a connection, or shows a folder in
 /// the connection list.
 ///
 /// With [anchor] (the title bar's search box, in global coordinates) the box
 /// itself becomes the field: same place, same size, and the results open
-/// right under it. With [at] (Ctrl+K: the mouse) the search opens there,
-/// kept on screen. Otherwise it sits high in the middle. It is a route either
+/// right under it. Otherwise it opens like the command palette. It is a route either
 /// way, so embedded Remote Desktop sessions step aside while it is open.
-Future<void> showQuickSearch(BuildContext context, {Rect? anchor, Offset? at}) {
+Future<void> showQuickSearch(BuildContext context, {Rect? anchor}) {
   return showDialog<void>(
     context: context,
-    barrierColor: anchor != null || at != null ? Colors.transparent : Colors.black.withValues(alpha: 0.25),
-    builder: (_) => _QuickSearchDialog(anchor: anchor, at: at),
+    barrierColor: anchor != null ? Colors.transparent : Colors.black.withValues(alpha: 0.25),
+    builder: (_) => _QuickSearchDialog(anchor: anchor),
   );
 }
 
 class _QuickSearchDialog extends StatefulWidget {
-  const _QuickSearchDialog({this.anchor, this.at});
+  const _QuickSearchDialog({this.anchor});
 
   final Rect? anchor;
-  final Offset? at;
 
   @override
   State<_QuickSearchDialog> createState() => _QuickSearchDialogState();
@@ -138,9 +132,7 @@ class _QuickSearchDialogState extends State<_QuickSearchDialog> {
 
   static const _rowHeight = 40.0;
 
-  /// The full panel's width, and its tallest: field, nine rows and the hint.
   static const _panelWidth = 560.0;
-  static const _panelHeight = 48 + _rowHeight * 9 + 8 + 30;
 
   /// Under the title bar's box the results are at least this wide, so a
   /// name, an address and a folder still fit on a row.
@@ -299,19 +291,7 @@ class _QuickSearchDialogState extends State<_QuickSearchDialog> {
         ],
       ),
     );
-    final at = widget.at;
-    if (at == null) return Align(alignment: const Alignment(0, -0.55), child: panel);
-    // At the mouse: centred on it, just below, and moved in so it all shows.
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final left = (at.dx - _panelWidth / 2)
-            .clamp(8.0, (constraints.maxWidth - _panelWidth - 8).clamp(8.0, double.infinity));
-        final top = (at.dy + 8).clamp(8.0, (constraints.maxHeight - _panelHeight - 8).clamp(8.0, double.infinity));
-        return Stack(children: [
-          Positioned(key: const Key('quick-search-at-pointer'), left: left, top: top, child: panel),
-        ]);
-      },
-    );
+    return Align(alignment: const Alignment(0, -0.55), child: panel);
   }
 
   /// The title bar's box turned into the field, where it was and as big as
@@ -400,7 +380,8 @@ class QuickSearchRow extends StatelessWidget {
     final kind = conn == null ? null : DeviceIcon.of(conn);
     return MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => onHover(),
+      // Rows can appear under a stationary pointer as the keyboard filters.
+      onHover: selected ? null : (_) => onHover(),
       child: GestureDetector(
         key: Key('$keyPrefix${result.id}'),
         behavior: HitTestBehavior.opaque,

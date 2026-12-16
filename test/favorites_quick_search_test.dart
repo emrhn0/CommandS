@@ -120,6 +120,30 @@ void main() {
     app.dispose();
   });
 
+  testWidgets('a stationary mouse cannot change which search result Enter opens', (tester) async {
+    final app = await loaded(tester);
+    await pumpSearch(tester, app);
+    final field = find.byKey(const Key('quick-search-field'));
+    await tester.enterText(field, 'customer');
+    await tester.pump();
+    final second = tester.getCenter(find.byType(QuickSearchRow).at(1));
+    await tester.enterText(field, '');
+    await tester.pump();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: second);
+    await tester.pump();
+    await tester.enterText(field, 'customer');
+    await tester.pumpAndSettle();
+    final rows = find.byType(QuickSearchRow);
+    expect(tester.widget<QuickSearchRow>(rows.first).selected, isTrue);
+    await mouse.moveTo(second + const Offset(2, 0));
+    await tester.pump();
+    expect(tester.widget<QuickSearchRow>(rows.at(1)).selected, isTrue);
+    await mouse.removePointer();
+    await tester.pump();
+    app.dispose();
+  });
+
   testWidgets('Enter on a connection connects to it', (tester) async {
     final app = await loaded(tester);
     await pumpSearch(tester, app);
@@ -267,8 +291,7 @@ void main() {
         lessThan((Platform.isMacOS ? 78 : 0) + 24),
         reason: 'the name starts the bar, after the window buttons on a Mac');
     expect(find.byKey(const Key('welcome-search')), findsOneWidget);
-    // Ctrl+K outside a terminal (inside one it belongs to the session)
-    // opens where the mouse is, not in the title bar.
+    // The keyboard uses the command palette's alignment even with the mouse off-centre.
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: const Offset(700, 90));
     await mouse.moveTo(const Offset(700, 90));
@@ -279,11 +302,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('quick-search')), findsOneWidget);
     expect(find.byKey(const Key('quick-search-anchored')), findsNothing);
-    expect(find.byKey(const Key('quick-search-at-pointer')), findsOneWidget);
-    final atMouse = tester.getRect(find.byKey(const Key('quick-search')));
-    expect(atMouse.top, greaterThan(90), reason: 'just under the mouse');
-    expect(atMouse.top, lessThan(110));
-    expect((atMouse.center.dx - 700).abs(), lessThan(1), reason: 'centred on it');
+    final search = tester.getRect(find.byKey(const Key('quick-search')));
+    const paletteAlignment = Alignment(0, -0.55);
+    expect(search, paletteAlignment.inscribe(search.size, const Rect.fromLTWH(0, 0, 1000, 650)));
     await mouse.removePointer();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();

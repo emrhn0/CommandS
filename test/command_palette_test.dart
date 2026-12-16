@@ -209,7 +209,85 @@ void main() {
       const Hotkey(LogicalKeyboardKey.keyH, control: true, alt: true),
     );
     expect(find.text('Ctrl + Alt + H'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hotkey-edit-quickSearch')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('Ctrl + Shift + K'), findsOneWidget);
+    final reloaded = AppState();
+    await reloaded.ready;
+    expect(reloaded.hotkeyFor(AppCommandId.quickSearch),
+        const Hotkey(LogicalKeyboardKey.keyK, control: true, shift: true));
+    reloaded.dispose();
     await tester.pumpWidget(const SizedBox());
+    app.dispose();
+  });
+
+  testWidgets('only the configured search shortcut is intercepted in a terminal', (tester) async {
+    tester.view.physicalSize = const Size(1000, 650);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    await app.ready;
+    final sent = <String>[];
+    final session = PtySessionController(host: '192.0.2.10', port: 22, startImmediately: false)
+      ..writeOverride = sent.add
+      ..debugSetStatus(SessionStatus.running);
+    app.tabs.add(OpenTab(id: 'device', controller: session));
+    app.activeTabIndex = 0;
+    app.paneLayout = const PaneLeaf('device');
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: app,
+      child: MaterialApp(theme: AppTheme.light(), home: const HomeScreen()),
+    ));
+    await tester.pump();
+    await tester.tap(find.byType(TerminalView));
+    await tester.pump();
+
+    Future<void> pressK({bool shift = false}) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    final search = find.byKey(const Key('quick-search'));
+    await pressK();
+    expect(search, findsOneWidget);
+    expect(sent, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(search, findsNothing);
+
+    const shortcut = Hotkey(LogicalKeyboardKey.keyK, control: true, shift: true);
+    expect(await app.setCommandHotkey(AppCommandId.quickSearch, shortcut), isTrue);
+    await tester.pump();
+    final hint = find.descendant(
+      of: find.byKey(const Key('quick-search-button')),
+      matching: find.textContaining('Shift'),
+    );
+    expect(hint, findsOneWidget);
+    await pressK();
+    expect(search, findsNothing);
+    expect(sent, ['\x0b']);
+    await pressK(shift: true);
+    expect(search, findsOneWidget);
+    expect(sent, ['\x0b']);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await app.setCommandHotkey(AppCommandId.quickSearch, null);
+    await tester.pump();
+    expect(hint, findsNothing);
+    await pressK(shift: true);
+    expect(search, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
     app.dispose();
   });
 

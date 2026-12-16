@@ -576,7 +576,7 @@ class AppState extends ChangeNotifier {
 
   AppCommandId? commandFor(KeyEvent event, HardwareKeyboard keyboard) {
     for (final command in AppCommand.all) {
-      if (hotkeyFor(command.id)?.matches(event, keyboard) ?? false) return command.id;
+      if (hotkeyFor(command.id)?.matches(event, keyboard, includeRepeats: true) ?? false) return command.id;
     }
     return null;
   }
@@ -588,10 +588,10 @@ class AppState extends ChangeNotifier {
       for (final command in AppCommand.all) {
         if (command.id != id && hotkeyFor(command.id) == hotkey) return false;
       }
-      // Quick search and terminal search, enable/sudo fill are handled by their own views.
+      // Keep Ctrl+K available for resetting search. Terminal find and password
+      // fill are handled directly by the terminal.
       const reserved = [
         Hotkey(LogicalKeyboardKey.keyK, control: true),
-        Hotkey(LogicalKeyboardKey.keyK, control: true, shift: true),
         Hotkey(LogicalKeyboardKey.keyF, control: true, shift: true),
         Hotkey(LogicalKeyboardKey.keyY, control: true, shift: true),
       ];
