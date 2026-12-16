@@ -34,6 +34,12 @@ class _FakeGateway implements McpGateway {
   Future<Map<String, Object>> createConnections(Map<String, dynamic> args) => throw UnimplementedError();
 
   @override
+  Future<Map<String, Object>> listCatalog(Map<String, dynamic> args) => throw UnimplementedError();
+
+  @override
+  Future<Map<String, Object>> moveConnections(Map<String, dynamic> args) => throw UnimplementedError();
+
+  @override
   List<Map<String, Object>> listConnections() => [
     {'id': 'device-01', 'name': 'DEVICE-01', 'device_type': 'Palo Alto'},
   ];
@@ -172,6 +178,189 @@ void main() {
     expect(gateway.listConnections(), isEmpty);
   });
 
+  test('catalog IDs move same-name connections over HTTP without granting SSH', () async {
+    final app = AppState();
+    await app.ready;
+    addTearDown(app.dispose);
+    await app.addFolder('CUSTOMER-A');
+    final parent = app.folders.single.id;
+    await app.addFolder('Network', parentId: parent);
+    final target = app.folders.last.id;
+    final first = SavedConnection(
+      name: 'DEVICE-01', host: '192.0.2.11', folderId: parent, port: 2222,
+      username: 'fixture-user', password: 'fixture-secret', rememberPassword: true,
+      sshIdentity: const SshIdentity.vault('fixture-key', sealedPassphrase: 'fixture-sealed'),
+      enablePassword: 'fixture-enable', sshForwardAgent: true, device: DeviceKind.dell, deviceManual: true,
+    );
+    final second = SavedConnection(
+      name: 'DEVICE-01', host: '192.0.2.12', folderId: parent,
+      protocol: ConnectionProtocol.rdp, rdpClipboard: false, credentialProfileId: 'fixture-profile',
+    );
+    final other = SavedConnection(name: 'DEVICE-02', host: '192.0.2.13', folderId: parent);
+    await app.addConnections([first, second, other, SavedConnection(name: 'OTHER', host: '192.0.2.14')]);
+    final before = [for (final c in app.connections) c.toJson(includeSshSecrets: true)];
+    final approvals = <McpCatalogApproval>[];
+    final gateway = AppMcpGateway(app, approveCatalog: (request) async {
+      approvals.add(request);
+      return true;
+    });
+    final server = McpServer(gateway, port: 0);
+    addTearDown(gateway.dispose);
+    addTearDown(server.dispose);
+    await server.start(testToken: 'a' * 32);
+    Future<Map<String, dynamic>> call(String tool, Map<String, Object> args) async {
+      final (_, body) = await _request(server.url!, {
+        'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+        'params': {'name': tool, 'arguments': args},
+      });
+      final result = body!['result'];
+      expect(result['isError'], isNull, reason: '$result');
+      final text = result['content'][0]['text'] as String;
+      expect(text, isNot(contains('fixture-')));
+      return jsonDecode(text) as Map<String, dynamic>;
+    }
+
+    const path = ['CUSTOMER-A', 'Network'];
+    final catalog = await call('list_catalog', {'folder_path': ['CUSTOMER-A']});
+    expect(catalog['folders'], ['Network']);
+    final entries = catalog['connections'] as List;
+    expect(entries, hasLength(3));
+    expect(entries.first.keys, unorderedEquals(['connection_id', 'name', 'host', 'port', 'protocol']));
+    String idFor(SavedConnection c) => entries.singleWhere((e) => e['host'] == c.host)['connection_id'] as String;
+    final ids = [idFor(first), idFor(second), idFor(other)];
+    expect(ids.toSet(), hasLength(3));
+    await expectLater(gateway.openConnection(ids.first), throwsArgumentError);
+    final batch = {
+      'moves': [
+        for (final id in ids.take(2)) {'connection_id': id, 'destination_folder_path': path},
+        {'connection_id': ids.last, 'destination_folder_path': ['missing']},
+        {'connection_id': 'unknown', 'destination_folder_path': []},
+      ],
+    };
+    final moved = await call('move_connections', batch);
+    final results = moved['results'] as List;
+    expect(results.map((r) => r['connection_id']), [...ids, 'unknown']);
+    expect(results.map((r) => r['status']), ['moved', 'moved', 'destination_not_found', 'connection_not_found']);
+    expect(approvals, hasLength(2));
+    expect(approvals.map((a) => a.action), [McpCatalogAction.list, McpCatalogAction.move]);
+    expect(approvals.last.moves, hasLength(2));
+    expect(approvals.last.moves.first.source, 'CUSTOMER-A');
+    expect(approvals.last.moves.first.destination, 'CUSTOMER-A › Network');
+    expect(app.tabs, isEmpty);
+    expect(gateway.listConnections(), isEmpty);
+    expect(app.connections.first, same(first));
+    final saved = await StorageService().loadConnections();
+    for (var i = 0; i < saved.length; i++) {
+      expect(saved[i].toJson(includeSshSecrets: true), {...before[i], if (i < 2) 'folderId': target});
+    }
+    final repeated = await call('move_connections', batch);
+    expect((repeated['results'] as List).take(2).map((r) => r['status']), everyElement('already_in_destination'));
+    final listed = await call('list_catalog', {'folder_path': path});
+    expect((listed['connections'] as List).map((c) => c['connection_id']), unorderedEquals(ids.take(2)));
+  });
+
+  group('catalog permissions and moves', () {
+    late AppState app;
+    late AppMcpGateway gateway;
+    late SavedConnection connection;
+    late String id;
+    late Future<bool> Function(McpCatalogApproval) decide;
+    const root = {'folder_path': <String>[]};
+
+    Map<String, Object> move(List<String> path) => {'connection_id': id, 'destination_folder_path': path};
+    Future<List<String>> statuses(List<Object> moves) async {
+      final response = await gateway.moveConnections({'moves': moves});
+      return [for (final row in response['results'] as List) row['status'] as String];
+    }
+
+    setUp(() async {
+      app = AppState();
+      await app.ready;
+      addTearDown(app.dispose);
+      await app.addFolder('Network');
+      connection = SavedConnection(name: 'DEVICE-01', host: '192.0.2.10');
+      await app.addConnections([connection]);
+      decide = (_) async => true;
+      gateway = AppMcpGateway(app, approveCatalog: (request) => decide(request));
+      addTearDown(gateway.dispose);
+      final catalog = await gateway.listCatalog(root);
+      id = (catalog['connections'] as List).single['connection_id'] as String;
+    });
+
+    test('SSH permission grants neither listing nor moves and survives a move to root', () async {
+      await gateway.setAllowed(connection.id, true);
+      final sshId = gateway.aliasOf(connection.id)!;
+      decide = (_) async => false;
+      await expectLater(gateway.listCatalog(root), throwsStateError);
+      await expectLater(statuses([move(['Network'])]), throwsStateError);
+      expect(connection.folderId, isNull);
+      decide = (_) async => true;
+      expect(await statuses([{...move(['Network']), 'connection_id': sshId}]), ['connection_not_found']);
+      expect(await statuses([move(['Network'])]), ['moved']);
+      expect(await statuses([move([])]), ['moved']);
+      expect(connection.folderId, isNull);
+      expect(gateway.listConnections().single['id'], sshId);
+      expect(app.tabs, isEmpty);
+    });
+
+    test('invalid, duplicate and ambiguous moves cannot change the record', () async {
+      decide = (_) async => fail('No changes to approve');
+      expect(await statuses([move(['Network']), {...move([]), 'connection_id': ' $id '}]),
+          ['duplicate_connection_id', 'duplicate_connection_id']);
+      await app.addFolder('NETWORK');
+      expect(await statuses([move(['network'])]), ['destination_ambiguous']);
+      expect(await statuses([move([]), move(['Network'])]), everyElement('duplicate_connection_id'));
+      expect(await statuses([{...move([]), 'host': '192.0.2.15'}, 1, move([' '])]), everyElement('invalid_move'));
+      await expectLater(statuses([]), throwsArgumentError);
+      await expectLater(statuses(List.filled(101, move([]))), throwsArgumentError);
+      expect(connection.host, '192.0.2.10');
+      expect(connection.folderId, isNull);
+    });
+
+    test('an ambiguous saved ID cannot silently select the last connection', () async {
+      app.connections.add(SavedConnection(id: connection.id, name: 'OTHER', host: '192.0.2.11'));
+      expect(await statuses([move(['Network'])]), ['connection_ambiguous']);
+      expect(app.connections.map((c) => c.folderId), everyElement(isNull));
+    });
+
+    test('changes during approval invalidate the preview', () async {
+      decide = (_) async {
+        connection.host = '192.0.2.20';
+        return true;
+      };
+      expect(await statuses([move(['Network'])]), ['connection_changed']);
+      decide = (_) async {
+        app.folders[0] = ConnectionFolder(name: 'Network');
+        return true;
+      };
+      expect(await statuses([move(['Network'])]), ['destination_changed']);
+      expect(connection.folderId, isNull);
+    });
+
+    test('revocation cancels both operations even after the user answers yes', () async {
+      decide = (_) async {
+        gateway.close();
+        return true;
+      };
+      await expectLater(gateway.listCatalog(root), throwsStateError);
+      await expectLater(statuses([move(['Network'])]), throwsStateError);
+      expect(connection.folderId, isNull);
+    });
+
+    test('workspace changes invalidate approval and isolate copies with identical saved IDs', () async {
+      decide = (_) async {
+        await app.createWorkspace(name: 'Other', icon: 'home', color: 'teal', synced: false);
+        await app.addFolder('Network');
+        await app.addConnections([SavedConnection.fromJson(connection.toJson())]);
+        return true;
+      };
+      await expectLater(statuses([move(['Network'])]), throwsStateError);
+      decide = (_) async => true;
+      expect(await statuses([move(['Network'])]), ['connection_not_found']);
+      expect(app.connections.single.folderId, isNull);
+    });
+  });
+
   test('catalog validates every row and requires permission for both writes', () async {
     final app = AppState();
     var approvals = 0;
@@ -258,6 +447,8 @@ void main() {
         'list_sessions',
         'create_folder',
         'create_connections',
+        'list_catalog',
+        'move_connections',
         'open_connection',
         'send_command',
         'read_output',

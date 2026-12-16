@@ -1284,10 +1284,25 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> moveConnectionToFolder(String connectionId, String? folderId) async {
+  Future<void> moveConnectionToFolder(String connectionId, String? folderId) {
     final c = connections.firstWhere((e) => e.id == connectionId);
-    c.folderId = folderId;
-    await _storage.saveConnections(connections);
+    return moveConnectionsToFolders({c: folderId});
+  }
+
+  /// Move existing records in one save, preserving their order and identity.
+  Future<void> moveConnectionsToFolders(Map<SavedConnection, String?> destinations) async {
+    if (destinations.isEmpty) return;
+    final previous = {for (final c in destinations.keys) c: c.folderId};
+    destinations.forEach((c, folderId) => c.folderId = folderId);
+    try {
+      await _storage.saveConnections(connections);
+    } catch (_) {
+      for (final c in previous.keys) {
+        if (c.folderId == destinations[c]) c.folderId = previous[c];
+      }
+      notifyListeners();
+      rethrow;
+    }
     notifyListeners();
   }
 

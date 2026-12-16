@@ -128,6 +128,30 @@ Cursor, or any app that supports MCP servers over HTTP.
   parent. Review and confirm each request in CommandS. Saved entries keep
   their existing SSH access settings, and new entries start without agent
   access. Enter any passwords in CommandS.
+- To organize existing connections, approve `list_catalog` for one folder
+  in the active workspace. Pass `{"folder_path":["CUSTOMER-A"]}` or use
+  `[]` for the root. It returns immediate subfolder names and the direct
+  connections' IDs, names, addresses, ports and protocols. This includes
+  records without SSH permission. No credentials are shared.
+- Use the returned `connection_id` values for `move_connections`. Each ID
+  stays valid across moves in that workspace. SSH still requires an ID
+  from `list_connections` and permission in Settings.
+
+  ```json
+  {
+    "moves": [
+      {"connection_id": "<first catalog ID>", "destination_folder_path": ["CUSTOMER-A", "Network"]},
+      {"connection_id": "<second catalog ID>", "destination_folder_path": ["CUSTOMER-A", "Network"]}
+    ]
+  }
+  ```
+
+  Review the proposed moves together in CommandS. Only the folder changes.
+  Use each ID once, with up to 100 moves per request. A destination of
+  `[]` moves a record to the root. The `results` array follows request order
+  with a status for each entry, such as `moved`, `already_in_destination`,
+  `connection_not_found`, `destination_not_found` or `destination_ambiguous`.
+  Missing folders can be created separately with `create_folder`.
 - Keep the URL private: any program on your computer that has it can use
   the allowed connections. **New address** in Settings replaces it.
 

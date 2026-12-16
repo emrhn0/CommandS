@@ -61,4 +61,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(await answer, isTrue);
   });
+
+  testWidgets('sharing a catalog folder and moving its records ask separately', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('window_manager'),
+      (call) async => null,
+    );
+    await tester.pumpWidget(MaterialApp(navigatorKey: key, home: const Scaffold()));
+    final share = askMcpCatalogApproval(key, const McpCatalogApproval(
+      action: McpCatalogAction.list, workspace: 'Lab', path: ['CUSTOMER-A'],
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Lab'), findsOneWidget);
+    expect(find.text('CUSTOMER-A'), findsOneWidget);
+    expect(find.textContaining('No credentials'), findsOneWidget);
+    await tester.tap(find.text('Share once'));
+    await tester.pumpAndSettle();
+    expect(await share, isTrue);
+
+    final move = askMcpCatalogApproval(key, const McpCatalogApproval(
+      action: McpCatalogAction.move, workspace: 'Lab',
+      moves: [(connection: 'DEVICE-01 — SSH 192.0.2.10:22', source: 'CUSTOMER-A', destination: '')],
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('192.0.2.10'), findsOneWidget);
+    expect(find.text('CUSTOMER-A'), findsOneWidget);
+    expect(find.text('No folder (top level)'), findsOneWidget);
+    expect(find.text('Move'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(await move, isFalse);
+  });
 }

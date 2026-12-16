@@ -27,7 +27,7 @@ class McpApproval {
 /// [ask] is the default: read-only commands run, the rest ask the user.
 enum McpCommandMode { none, readOnly, ask, all }
 
-/// Only saved SSH connections the user allowed one by one are exposed, each
+/// Only saved SSH connections the user allowed one by one can be opened, each
 /// with a stable id (`a1`...), its name, host address, port and device
 /// type and username, so the agent can tell which device is which and log in
 /// context is clear. The password is never in the tool results. On network devices,
@@ -39,6 +39,8 @@ abstract class McpGateway {
   Future<String> openConnection(String connectionId, {bool newSession = false});
   Future<Map<String, Object>> createFolder(Map<String, dynamic> args);
   Future<Map<String, Object>> createConnections(Map<String, dynamic> args);
+  Future<Map<String, Object>> listCatalog(Map<String, dynamic> args);
+  Future<Map<String, Object>> moveConnections(Map<String, dynamic> args);
   Future<int> sendCommand(String sessionId, String command);
   Map<String, Object?> readOutput(String sessionId, int cursor);
   void close();
@@ -56,6 +58,12 @@ class AppMcpGateway extends ChangeNotifier implements McpGateway {
 
   @override
   Future<Map<String, Object>> createConnections(Map<String, dynamic> args) => _catalog.createConnections(args);
+
+  @override
+  Future<Map<String, Object>> listCatalog(Map<String, dynamic> args) => _catalog.listCatalog(args);
+
+  @override
+  Future<Map<String, Object>> moveConnections(Map<String, dynamic> args) => _catalog.moveConnections(args);
 
   /// Asks the user about one command. No answer, or no way to ask, is a no.
   final Future<bool> Function(McpApproval approval)? approve;
@@ -663,14 +671,15 @@ class McpServer extends ChangeNotifier {
                 : '2025-11-25',
             'capabilities': {'tools': {}},
             'serverInfo': {'name': 'commands', 'version': appVersion},
-            'instructions': 'Use only the connections listed, by their id. Each has its name, host address, port and username; the login itself is handled by CommandS, so no password is needed or given. '
+            'instructions': 'Only use IDs from list_connections to open SSH sessions. Each has its name, host address, port and username; the login itself is handled by CommandS, so no password is needed or given. '
                 'Use device_type to choose device-specific commands. Unknown means inspect the banner and prompt before sending a command; do not assume a Unix shell. '
                 'On network devices, show and display commands (and turning off paging for the session) run at once. Every other command, such as configuration changes or saving, is approved by the user in CommandS first and can be refused. '
                 'Open a session, send a single command, then read output using the returned cursor. '
                 'Session output is asynchronous; poll read_output until the expected prompt or result appears. '
                 'Never assume a command has finished just because one read returned no text. '
                 'To save catalog entries, use create_folder and create_connections with the destination folder path supplied by the user. '
-                'CommandS asks for approval before saving new entries. Saving does not grant SSH session access.',
+                'To move existing records, get connection_id from list_catalog for the source folder, then use move_connections. '
+                'Catalog operations use the active workspace and separate local approval. They never grant SSH access.',
           };
           break;
         case 'ping':
@@ -705,6 +714,12 @@ class McpServer extends ChangeNotifier {
       switch (name) {
         case 'list_connections':
           value = {'connections': gateway.listConnections()};
+          break;
+        case 'list_catalog':
+          value = await gateway.listCatalog(args);
+          break;
+        case 'move_connections':
+          value = await gateway.moveConnections(args);
           break;
         case 'list_sessions':
           value = {'sessions': gateway.listSessions()};
@@ -796,6 +811,11 @@ class McpServer extends ChangeNotifier {
     unawaited(response.close());
   }
 
+  static const _folderPath = {
+    'type': 'array', 'items': {'type': 'string'}, 'maxItems': 16,
+    'description': 'Folder names from root to leaf. Use [] for the top level.',
+  };
+
   static const _tools = [
     {
       'name': 'list_connections',
@@ -806,6 +826,41 @@ class McpServer extends ChangeNotifier {
       'name': 'list_sessions',
       'description': 'List open SSH sessions created through MCP for still-allowed connections. Returns terminal_id, connection_id and terminal status. Use terminal_id to resume. A running terminal may still be waiting for login or MFA; check read_output before sending commands.',
       'inputSchema': {'type': 'object', 'properties': <String, Object>{}},
+    },
+    {
+      'name': 'list_catalog',
+      'description': 'With local approval, list direct child folder names and saved connections of all protocols in one folder of the active workspace. Returns connection_id, name, host, port and protocol. Use these IDs only for move_connections, never to open SSH sessions.',
+      'annotations': {'readOnlyHint': true, 'openWorldHint': false},
+      'inputSchema': {
+        'type': 'object',
+        'additionalProperties': false,
+        'properties': {'folder_path': _folderPath},
+        'required': ['folder_path'],
+      },
+    },
+    {
+      'name': 'move_connections',
+      'description': 'Move existing connections in the active workspace by connection_id from list_catalog. Only the folder changes. Use each ID once. One local approval covers the proposed moves. Returns results in input order with connection_id and status, including moved, already_in_destination and destination_not_found. Missing folders are not created.',
+      'annotations': {'destructiveHint': false, 'idempotentHint': true, 'openWorldHint': false},
+      'inputSchema': {
+        'type': 'object',
+        'additionalProperties': false,
+        'properties': {
+          'moves': {
+            'type': 'array', 'minItems': 1, 'maxItems': 100,
+            'items': {
+              'type': 'object',
+              'additionalProperties': false,
+              'properties': {
+                'connection_id': {'type': 'string'},
+                'destination_folder_path': _folderPath,
+              },
+              'required': ['connection_id', 'destination_folder_path'],
+            },
+          },
+        },
+        'required': ['moves'],
+      },
     },
     {
       'name': 'create_folder',
@@ -831,10 +886,7 @@ class McpServer extends ChangeNotifier {
         'type': 'object',
         'additionalProperties': false,
         'properties': {
-          'folder_path': {
-            'type': 'array', 'items': {'type': 'string'}, 'maxItems': 16,
-            'description': 'Folder names from root to leaf. Use [] for the top level.',
-          },
+          'folder_path': _folderPath,
           'connections': {
             'type': 'array', 'minItems': 1, 'maxItems': 100,
             'items': {
