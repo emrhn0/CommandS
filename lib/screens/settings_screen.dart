@@ -23,6 +23,7 @@ import '../widgets/copy_button.dart';
 import '../widgets/credential_profiles.dart';
 import '../widgets/ssh_identity_editor.dart';
 import '../widgets/hotkeys_panel.dart';
+import '../widgets/terminal_colors_panel.dart';
 import '../widgets/custom_title_bar.dart';
 import '../widgets/import_export_dialog.dart';
 import '../widgets/update_dialog.dart';
@@ -42,6 +43,7 @@ enum SettingsPage {
   // The app's theme and the SSH terminal's look on one page, so colours are
   // set in one place.
   theme('Theme & colors', Icons.palette_outlined),
+  terminalColors('Terminal colors', Icons.format_color_text),
   hotkeys('Hotkeys', Icons.keyboard_outlined),
   connections('Connections', Icons.swap_vert),
   sessionLogs('Session logs', Icons.description_outlined),
@@ -91,6 +93,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           SizedBox(height: 18),
           _Section(title: 'SSH terminal', children: [_TerminalAppearance()]),
         ];
+      case SettingsPage.terminalColors:
+        return const [_Section(children: [TerminalColorsPanel()])];
       case SettingsPage.hotkeys:
         return const [_Section(children: [HotkeysPanel()])];
       case SettingsPage.connections:

@@ -13,6 +13,7 @@ import '../l10n/collate.dart';
 import '../l10n/strings.dart';
 import '../models/models.dart';
 import '../services/keyword_highlight.dart';
+import '../services/terminal_colors.dart';
 import '../services/system_power.dart';
 import '../services/pane_layout.dart';
 import '../services/mac_prefs_migration.dart';
@@ -641,6 +642,7 @@ class AppState extends ChangeNotifier {
   static const _kCustomLayouts = 'commands.customLayouts';
   static const _kRecordSerialSessions = 'commands.recordSerialSessions';
   static const _kHighlightKeywords = 'commands.highlightKeywords';
+  static const _kColorRules = 'commands.terminalColorRules';
 
   /// Layouts drawn in Split view > Custom, offered next to the presets.
   List<CustomLayout> customLayouts = [];
@@ -797,6 +799,7 @@ class AppState extends ChangeNotifier {
   Future<void> _loadSettings(SharedPreferences prefs, {bool synced = false}) async {
     _recordSerialSessions = prefs.getBool(_kRecordSerialSessions) ?? false;
     KeywordHighlighter.enabled = prefs.getBool(_kHighlightKeywords) ?? true;
+    _colorRules = TerminalColorRule.decode(prefs.getStringList(_kColorRules) ?? []).toList();
     _commandHotkeys.clear();
     try {
       final saved = jsonDecode(prefs.getString(_kCommandHotkeys) ?? '{}') as Map<String, dynamic>;
@@ -2150,7 +2153,11 @@ class AppState extends ChangeNotifier {
   /// connection's logo, unless one was picked by hand.
   Future<void> _deviceDetected(String connectionId, DeviceKind kind) async {
     final i = connections.indexWhere((c) => c.id == connectionId);
-    if (i < 0) return;
+    if (i < 0) {
+      // Quick connections can also acquire a set of terminal colours.
+      if (_colorRules.isNotEmpty) notifyListeners();
+      return;
+    }
     final c = connections[i];
     if (c.deviceManual || c.device == kind) return;
     c.device = kind;
@@ -2337,6 +2344,30 @@ class AppState extends ChangeNotifier {
       if (c is MacRdpSessionController) c.tabTitle = conn.name;
     }
     notifyListeners();
+  }
+
+  // Patterns may contain private device names, so keep them local.
+  List<TerminalColorRule> _colorRules = [];
+
+  List<TerminalColorRule> colorRulesFor(DeviceKind device) =>
+      _colorRules.where((rule) => rule.device == device).toList();
+
+  List<TerminalColorRule> activeColorRules(OpenTab tab) {
+    if (_colorRules.isEmpty) return const [];
+    final saved = connections.where((c) => c.id == tab.connectionId).firstOrNull;
+    final session = tab.controller;
+    final device = saved?.device ?? (session is PtySessionController ? session.device : null);
+    return _colorRules.where((rule) => rule.device == device && rule.enabled).toList();
+  }
+
+  Future<void> setColorRules(DeviceKind device, List<TerminalColorRule> rules) async {
+    _colorRules = [
+      ..._colorRules.where((rule) => rule.device != device),
+      ...rules.where((rule) => rule.device == device && rule.valid),
+    ];
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_kColorRules, _colorRules.map((rule) => rule.encode()).toList());
   }
 
   /// Interface states in colour (up green, down red), Settings > Terminal.
