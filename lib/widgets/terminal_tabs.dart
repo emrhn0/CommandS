@@ -21,7 +21,9 @@ import '../services/session_controller.dart';
 import '../services/session_log.dart';
 import '../services/terminal_recording.dart';
 import '../services/terminal_appearance.dart';
+import '../services/terminal_colors.dart';
 import '../theme/app_theme.dart';
+import 'terminal_color_layer.dart';
 import 'context_menu.dart';
 import 'tree_drag.dart';
 import 'welcome_panel.dart';
@@ -1485,7 +1487,7 @@ class _PaneTreeView extends StatelessWidget {
       final pane = _PaneDropTarget(
         key: ValueKey(tab.id),
         tabId: tab.id,
-        child: _SessionPane(controller: tab.controller, active: true),
+        child: _SessionPane(controller: tab.controller, active: true, rules: app.activeColorRules(tab)),
       );
       if (!headers) return pane;
       return Column(
@@ -1790,7 +1792,8 @@ class _ResizableSplitState extends State<_ResizableSplit> {
 
 /// Picks the right view for whatever kind of session this tab holds.
 class _SessionPane extends StatelessWidget {
-  const _SessionPane({required this.controller, required this.active});
+  const _SessionPane({required this.controller, required this.active, required this.rules});
+  final List<TerminalColorRule> rules;
   final SessionController controller;
   final bool active;
 
@@ -1810,7 +1813,7 @@ class _SessionPane extends StatelessWidget {
             : _MacRdpPane(controller: mac),
       );
     }
-    return _TerminalPane(controller: controller as TerminalSessionController, active: active);
+    return _TerminalPane(controller: controller as TerminalSessionController, active: active, rules: rules);
   }
 }
 
@@ -1940,7 +1943,8 @@ class _MacRdpPaneState extends State<_MacRdpPane> {
 }
 
 class _TerminalPane extends StatefulWidget {
-  const _TerminalPane({required this.controller, required this.active});
+  const _TerminalPane({required this.controller, required this.active, required this.rules});
+  final List<TerminalColorRule> rules;
   final TerminalSessionController controller;
   final bool active;
 
@@ -1954,6 +1958,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
   late final TerminalClipboard _clipboard;
   final _viewKey = GlobalKey<TerminalViewState>();
   final _scroll = ScrollController();
+  late final _colors = TerminalColorLayer(_viewKey, _scroll);
 
   /// The search field over the terminal is open (magnifier or Ctrl+Shift+F).
   final _searchOpen = ValueNotifier<bool>(false);
@@ -1993,6 +1998,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
 
   @override
   void dispose() {
+    _colors.dispose();
     _clipboard.dispose();
     _searchOpen.dispose();
     _terminalController.dispose();
@@ -2004,6 +2010,7 @@ class _TerminalPaneState extends State<_TerminalPane> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    _colors.configure(widget.controller.terminal, widget.rules);
     final style = terminalStyle(family: app.terminalFontFamily, size: app.terminalFontSize);
     final terminal = EdgeHoverScrollbar(
       controller: _scroll,
