@@ -696,7 +696,6 @@ class AppState extends ChangeNotifier {
   static const _kKeepTerminalColors = 'commands.keepTerminalColors';
   static const _kTerminalAnsi = 'commands.terminalAnsi';
   static const _kTerminalFromTheme = 'commands.terminalFromTheme';
-  static const maxImportedThemes = 50;
 
   /// The theme an install that has never opened Settings > Theme starts on:
   /// CommandS Dark.
@@ -1006,21 +1005,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kKeepTerminalColors, keep);
-  }
-
-  /// Adds a theme from the text of a theme file and returns it. One with the
-  /// same name replaces the earlier import. Throws [FormatException] with a
-  /// message for the user when the file is not a valid theme.
-  Future<ThemePreset> importTheme(String source) async {
-    final theme = ThemePreset.parse(source);
-    final others = [for (final t in importedThemes) if (t.id != theme.id) t];
-    if (others.length >= maxImportedThemes) {
-      throw const FormatException('Too many imported themes; remove one first.');
-    }
-    importedThemes = [...others, theme];
-    notifyListeners();
-    await _saveImportedThemes();
-    return theme;
   }
 
   /// Removing the theme in use moves to CommandS Light or Dark, whichever

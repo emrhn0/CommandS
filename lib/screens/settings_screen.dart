@@ -1108,31 +1108,6 @@ class _LanguagePicker extends StatelessWidget {
 class _ThemePicker extends StatelessWidget {
   const _ThemePicker();
 
-  Future<void> _import(BuildContext context) async {
-    final app = context.read<AppState>();
-    final messenger = ScaffoldMessenger.of(context);
-    final result = await FilePicker.platform.pickFiles(
-      dialogTitle: tr('Import theme'),
-      type: FileType.custom,
-      allowedExtensions: const ['json'],
-    );
-    final path = result?.files.single.path;
-    if (path == null) return;
-    try {
-      final file = File(path);
-      if (await file.length() > ThemePreset.maxFileBytes) {
-        throw const FormatException('The theme file is too large.');
-      }
-      final theme = await app.importTheme(await file.readAsString());
-      await app.selectTheme(theme.id);
-      messenger.showSnackBar(SnackBar(content: Text(tr('Theme imported: {name}', {'name': theme.name}))));
-    } on FormatException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(tr('Could not import the theme: {error}', {'error': tr(e.message)}))));
-    } on FileSystemException {
-      messenger.showSnackBar(SnackBar(content: Text(tr('Could not read the theme file.'))));
-    }
-  }
-
   /// CommandS's own two themes say Dark and Light in the app's language;
   /// the others keep their own names.
   static String _label(ThemePreset t) => switch (t.id) {
@@ -1187,7 +1162,6 @@ class _ThemePicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    final dim = Theme.of(context).textTheme.bodySmall?.color;
     final own = <ThemePreset>[];
     final rest = <ThemePreset>[];
     for (final t in app.allThemes) {
@@ -1212,48 +1186,6 @@ class _ThemePicker extends StatelessWidget {
             if (own.length == 2) _systemCard(app, own.first, own.last),
             for (final t in own) _catalogueCard(app, t),
             for (final t in rest) _catalogueCard(app, t),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Wrap(
-          spacing: 18,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            OutlinedButton.icon(
-              key: const ValueKey('import-theme'),
-              onPressed: () => _import(context),
-              icon: const Icon(Icons.file_open_outlined, size: 16),
-              label: Text(tr('Import theme…')),
-            ),
-            Text(
-              tr('A JSON file in the CommandS theme format.'),
-              style: TextStyle(fontSize: 12, color: dim),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Switch(
-              key: const ValueKey('keep-terminal-colors'),
-              value: app.keepTerminalColors,
-              onChanged: app.setKeepTerminalColors,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(tr('Keep my SSH terminal colours'), style: const TextStyle(fontSize: 13)),
-                  const SizedBox(height: 2),
-                  Text(
-                    tr('A theme then changes only the app, not the terminal colours you set.'),
-                    style: TextStyle(fontSize: 12, color: dim),
-                  ),
-                ],
-              ),
-            ),
           ],
         ),
       ],
@@ -1695,6 +1627,27 @@ class _TerminalAppearanceState extends State<_TerminalAppearance> {
               key: const ValueKey('highlight-keywords'),
               value: app.highlightKeywords,
               onChanged: app.setHighlightKeywords,
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(tr('Keep my SSH terminal colours')),
+                  const SizedBox(height: 4),
+                  Text(tr('A theme then changes only the app, not the terminal colours you set.'),
+                      style: TextStyle(fontSize: 12, color: dim)),
+                ],
+              ),
+            ),
+            Switch(
+              key: const ValueKey('keep-terminal-colors'),
+              value: app.keepTerminalColors,
+              onChanged: app.setKeepTerminalColors,
             ),
           ],
         ),

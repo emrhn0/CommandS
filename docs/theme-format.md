@@ -1,6 +1,7 @@
 # CommandS theme format
 
-Settings > Appearance > **Import theme…** reads a JSON file in this format.
+The format CommandS keeps themes in. Themes can no longer be imported from a file;
+ones imported by an earlier version still load from this format.
 A theme sets the app's own colours and the SSH terminal's colours, including
 its 16 ANSI colours.
 

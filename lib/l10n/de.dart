@@ -581,12 +581,6 @@ const german = <String, String>{
   '{font} (default)': '{font} (Standard)',
   'Other font by name…': 'Andere Schriftart nach Name…',
   'Size': 'Größe',
-  'Import theme': 'Design importieren',
-  'Import theme…': 'Design importieren…',
-  'A JSON file in the CommandS theme format.': 'Eine JSON-Datei im CommandS-Designformat.',
-  'Theme imported: {name}': 'Design importiert: {name}',
-  'Could not import the theme: {error}': 'Design konnte nicht importiert werden: {error}',
-  'Could not read the theme file.': 'Designdatei konnte nicht gelesen werden.',
   'Remove theme': 'Design entfernen',
   'Keep my SSH terminal colours': 'Meine SSH-Terminalfarben behalten',
   'A theme then changes only the app, not the terminal colours you set.':
@@ -605,7 +599,6 @@ const german = <String, String>{
   '"terminal.ansi" must list exactly 16 colours.': '"terminal.ansi" muss genau 16 Farben enthalten.',
   'The theme file is too large.': 'Die Designdatei ist zu groß.',
   'The file is not valid JSON.': 'Die Datei ist kein gültiges JSON.',
-  'Too many imported themes; remove one first.': 'Zu viele importierte Designs; entfernen Sie zuerst eines.',
   'Font name, as installed (e.g. JetBrains Mono)': 'Schriftname wie installiert (z. B. JetBrains Mono)',
   'Use': 'Verwenden',
   'A font that is not installed falls back to the default, so a typo shows straight away in the preview.':

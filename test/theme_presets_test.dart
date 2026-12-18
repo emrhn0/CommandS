@@ -230,14 +230,15 @@ void main() {
       expect((await _loadedState()).themeId, AppState.lightThemeId);
     });
 
-    test('an imported theme is kept, replaced by name, and can be removed', () async {
-      final app = await _loadedState();
-      final theme = await app.importTheme(_documentedExample());
-      await app.selectTheme(theme.id);
+    test('a theme imported by an earlier version still loads and can be removed', () async {
       final changed = _example()..['dark'] = false;
-      await app.importTheme(jsonEncode(changed));
-      expect(app.importedThemes, hasLength(1));
-      expect(app.importedThemes.single.dark, isFalse);
+      SharedPreferences.setMockInitialValues({
+        'commands.importedThemes': [jsonEncode(changed)],
+      });
+      final app = await _loadedState();
+      final theme = app.importedThemes.single;
+      expect(theme.dark, isFalse);
+      await app.selectTheme(theme.id);
 
       final again = await _loadedState();
       expect(again.importedThemes.single.name, 'Example Ocean');
@@ -366,15 +367,13 @@ void main() {
     for (final t in builtInThemes) {
       expect(find.byKey(ValueKey('theme-${t.id}')), findsOneWidget, reason: t.name);
     }
-    expect(find.byKey(const ValueKey('import-theme')), findsOneWidget);
+    // Themes can no longer be imported; the switch lives with the terminal.
+    expect(find.byKey(const ValueKey('import-theme')), findsNothing);
+    expect(find.byKey(const ValueKey('keep-terminal-colors')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('theme-builtin:one-dark')));
     await tester.pumpAndSettle();
     expect(app.themeId, 'builtin:one-dark');
-
-    await tester.tap(find.byKey(const ValueKey('keep-terminal-colors')));
-    await tester.pumpAndSettle();
-    expect(app.keepTerminalColors, isTrue);
 
     await tester.tap(find.text('CommandS Light'));
     await tester.pumpAndSettle();
@@ -382,6 +381,12 @@ void main() {
     expect(app.themeMode, ThemeMode.light);
     expect(find.byKey(const ValueKey('theme-light')), findsNothing, reason: 'the old Light theme is gone');
     expect(find.byKey(const ValueKey('theme-dark')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('settings-nav-terminalColors')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('keep-terminal-colors')));
+    await tester.pumpAndSettle();
+    expect(app.keepTerminalColors, isTrue);
   });
 
   testWidgets('Dark and Light in the CommandS theme names follow the app language', (tester) async {
