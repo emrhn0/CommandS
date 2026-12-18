@@ -226,7 +226,15 @@ class _TemplateCard extends StatelessWidget {
     final accent = Theme.of(context).colorScheme.primary;
     final sample = template.sample;
     // Our own patterns, safe to run here; user rules go through ColorMatcher.
-    final match = RegExp(template.pattern, unicode: true).firstMatch(sample);
+    final spans = <TextSpan>[];
+    var start = 0;
+    for (final m in RegExp(template.pattern, unicode: true).allMatches(sample)) {
+      spans
+        ..add(TextSpan(text: sample.substring(start, m.start)))
+        ..add(TextSpan(text: m[0], style: TextStyle(color: Color(template.color))));
+      start = m.end;
+    }
+    spans.add(TextSpan(text: sample.substring(start)));
     final mono = TextStyle(
       fontFamily: app.terminalFontFamily ?? defaultTerminalFont,
       fontSize: 12,
@@ -287,20 +295,7 @@ class _TemplateCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(color: app.terminalBackground, borderRadius: BorderRadius.circular(6)),
                   child: Text.rich(
-                    TextSpan(
-                      children: [
-                        if (match == null)
-                          TextSpan(text: sample)
-                        else ...[
-                          TextSpan(text: sample.substring(0, match.start)),
-                          TextSpan(
-                            text: match[0],
-                            style: TextStyle(color: Color(template.color)),
-                          ),
-                          TextSpan(text: sample.substring(match.end)),
-                        ],
-                      ],
-                    ),
+                    TextSpan(children: spans),
                     style: mono,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

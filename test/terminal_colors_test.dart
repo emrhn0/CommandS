@@ -191,7 +191,23 @@ void main() {
     expect(app.colorRulesFor(_device).single.pattern, _errors.pattern);
   });
 
-  test('each template colors its sample prompt and leaves the normal prompt alone', () {
+  test('every template is valid and colors its own sample', () {
+    for (final MapEntry(key: device, value: templates) in colorRuleTemplates.entries) {
+      expect(templates.map((t) => t.title).toSet(), hasLength(templates.length), reason: '$device');
+      for (final t in templates) {
+        final rule = TerminalColorRule(device, t.pattern, t.color);
+        expect(rule.valid, isTrue, reason: '$device ${t.title}');
+        expect(rule.expression.hasMatch(t.sample), isTrue, reason: '$device ${t.title}');
+      }
+    }
+  });
+
+  test('config mode and the normal prompt never color each other', () {
+    RegExp? of(DeviceKind d, String title) {
+      final t = colorRuleTemplates[d]!.where((t) => t.title == title).firstOrNull;
+      return t == null ? null : RegExp(t.pattern);
+    }
+
     const normal = {
       DeviceKind.paloalto: ['admin@DEVICE-01> show system info'],
       DeviceKind.cisco: ['DEVICE-01# show running-config', 'DEVICE-01> enable'],
@@ -204,21 +220,50 @@ void main() {
       DeviceKind.vmware: [r'[user1@DEVICE-01:~] ls'],
     };
     expect(colorRuleTemplates.keys.toSet(), normal.keys.toSet());
-    for (final MapEntry(key: device, value: templates) in colorRuleTemplates.entries) {
-      for (final t in templates) {
-        final rule = TerminalColorRule(device, t.pattern, t.color);
-        expect(rule.valid, isTrue, reason: '$device ${t.title}');
-        final match = rule.expression.firstMatch(t.sample);
-        expect(match?.start, 0, reason: '$device ${t.title}');
-        for (final line in normal[device]!) {
-          expect(rule.expression.hasMatch(line), isFalse, reason: '$device: $line');
-        }
+    for (final MapEntry(key: device, value: lines) in normal.entries) {
+      final config = of(device, 'Config mode') ?? of(device, 'Root shell')!;
+      final configSample = colorRuleTemplates[device]!.first.sample;
+      final prompt = of(device, 'Normal prompt')!;
+      for (final line in lines) {
+        expect(config.hasMatch(line), isFalse, reason: '$device: $line');
+        expect(prompt.firstMatch(line)?.start, 0, reason: '$device: $line');
       }
+      expect(prompt.hasMatch(configSample), isFalse, reason: '$device: $configSample');
     }
-    final paloalto = RegExp(colorRuleTemplates[DeviceKind.paloalto]!.single.pattern);
-    expect(paloalto.firstMatch('admin@DEVICE-01(active)# show')![0], 'admin@DEVICE-01(active)');
-    final cisco = RegExp(colorRuleTemplates[DeviceKind.cisco]!.single.pattern);
-    expect(cisco.firstMatch('DEVICE-01(config-if)# shutdown')![0], 'DEVICE-01(config-if)');
+    expect(of(DeviceKind.paloalto, 'Config mode')!.firstMatch('admin@DEVICE-01(active)# show')![0], 'admin@DEVICE-01(active)');
+    expect(of(DeviceKind.cisco, 'Config mode')!.firstMatch('DEVICE-01(config-if)# shutdown')![0], 'DEVICE-01(config-if)');
+    // Huawei: a view with uncommitted changes is told apart from a clean one.
+    const pending = '[*DEVICE-01] commit';
+    expect(of(DeviceKind.huawei, 'Config mode')!.hasMatch(pending), isFalse);
+    expect(of(DeviceKind.huawei, 'Uncommitted changes')!.hasMatch(pending), isTrue);
+  });
+
+  test('address, interface and traffic templates match what they say', () {
+    List<String> all(DeviceKind d, String title, String line) => RegExp(
+      colorRuleTemplates[d]!.firstWhere((t) => t.title == title).pattern,
+    ).allMatches(line).map((m) => m[0]!).toList();
+
+    expect(all(DeviceKind.cisco, 'IP addresses', 'ip address 192.0.2.10 255.255.255.0'), ['192.0.2.10', '255.255.255.0']);
+    expect(all(DeviceKind.cisco, 'IP addresses', 'route 198.51.100.0/24 via 999.1.1.1'), ['198.51.100.0/24']);
+    expect(all(DeviceKind.cisco, 'MAC addresses', '0000.5e00.5301 00:00:5e:00:53:02 0000-5e00-5303 0000.5e00-5304'), [
+      '0000.5e00.5301',
+      '00:00:5e:00:53:02',
+      '0000-5e00-5303',
+    ]);
+    expect(all(DeviceKind.cisco, 'Interface names', 'Gi1/0/1 Port-channel10 Vlan20 Te1/1/1.100 Total 5'), [
+      'Gi1/0/1',
+      'Port-channel10',
+      'Vlan20',
+      'Te1/1/1.100',
+    ]);
+    expect(all(DeviceKind.paloalto, 'Interface names', 'ethernet1/1.100 ae2 tunnel.3'), ['ethernet1/1.100', 'ae2', 'tunnel.3']);
+    expect(all(DeviceKind.huawei, 'Interface names', '10GE1/0/1 Eth-Trunk1 Vlanif10'), ['10GE1/0/1', 'Eth-Trunk1', 'Vlanif10']);
+    expect(all(DeviceKind.fortinet, 'Interface names', 'port1 wan2 support'), ['port1', 'wan2']);
+    expect(all(DeviceKind.linux, 'Interface names', 'eth0 ens192 enable bond0'), ['eth0', 'ens192', 'bond0']);
+    expect(all(DeviceKind.fortinet, 'Allowed traffic', 'set action accept'), ['accept']);
+    expect(all(DeviceKind.paloalto, 'Blocked traffic', 'action reset-both; dropped'), ['reset-both']);
+    expect(all(DeviceKind.cisco, 'Errors', "% Invalid input detected at '^' marker."), hasLength(1));
+    expect(all(DeviceKind.cisco, 'Errors', 'interface errors 0'), isEmpty);
   });
 
   testWidgets('a template opens the rule editor filled in and is marked once added', (tester) async {
@@ -239,7 +284,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final template = colorRuleTemplates[_device]!.single;
+    final template = colorRuleTemplates[_device]!.first;
     final card = find.byKey(ValueKey('color-template-${template.title}'));
     await tester.ensureVisible(card);
     await tester.pumpAndSettle();
