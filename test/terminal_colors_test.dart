@@ -7,6 +7,7 @@ import 'package:commands/services/app_terminal.dart';
 import 'package:commands/services/pty_session.dart';
 import 'package:commands/services/terminal_colors.dart';
 import 'package:commands/widgets/terminal_color_layer.dart';
+import 'package:commands/widgets/terminal_colors_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,8 @@ import 'package:xterm/xterm.dart';
 const _device = DeviceKind.paloalto;
 const _prompt = TerminalColorRule(_device, r'^[\w.-]+@[\w.-]+[>#]', 0xff00ccaa);
 const _errors = TerminalColorRule(_device, r'\berror\b', 0xffff0044, caseSensitive: false);
+// The rule editor's first field; the Settings page behind it has fields too.
+final _regexField = find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)).first;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -147,7 +150,7 @@ void main() {
       const MethodChannel('window_manager'),
       (call) async => call.method.startsWith('is') ? false : null,
     );
-    tester.view.physicalSize = const Size(1060, 760);
+    tester.view.physicalSize = const Size(1060, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final app = AppState();
@@ -165,25 +168,88 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    await tester.ensureVisible(find.text('Add rule'));
     await tap(find.text('Add rule'));
-    await tester.enterText(find.byType(TextField).first, '[');
+    await tester.enterText(_regexField, '[');
     await tester.pump();
     expect(find.text('Invalid regular expression'), findsOneWidget);
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed, isNull);
-    await tester.enterText(find.byType(TextField).first, _prompt.pattern);
+    await tester.enterText(_regexField, _prompt.pattern);
     await tester.pump();
     await tap(find.text('Save'));
     expect(app.colorRulesFor(_device).last.pattern, _prompt.pattern);
     await tap(find.byTooltip('Move up').last);
     await tap(find.byTooltip('Edit').first);
-    await tester.enterText(find.byType(TextField).first, 'DEVICE');
+    await tester.enterText(_regexField, 'DEVICE');
     await tester.pump();
     await tap(find.text('Save'));
-    await tap(find.byType(Switch).first);
+    await tap(find.descendant(of: find.byType(TerminalColorsPanel), matching: find.byType(Switch)).first);
     expect(app.colorRulesFor(_device).first.pattern, 'DEVICE');
     expect(app.colorRulesFor(_device).first.enabled, isFalse);
     await tap(find.byTooltip('Delete').first);
     await tap(find.text('Delete'));
     expect(app.colorRulesFor(_device).single.pattern, _errors.pattern);
+  });
+
+  test('each template colors its sample prompt and leaves the normal prompt alone', () {
+    const normal = {
+      DeviceKind.paloalto: ['admin@DEVICE-01> show system info'],
+      DeviceKind.cisco: ['DEVICE-01# show running-config', 'DEVICE-01> enable'],
+      DeviceKind.aruba: ['DEVICE-01# show running-config'],
+      DeviceKind.hpe: ['<DEVICE-01> display version', 'DEVICE-01# show running-config'],
+      DeviceKind.dell: ['DEVICE-01# show running-configuration'],
+      DeviceKind.huawei: ['<DEVICE-01> display version'],
+      DeviceKind.fortinet: ['DEVICE-01 # get system status'],
+      DeviceKind.linux: [r'user1@server-01:~$ ls'],
+      DeviceKind.vmware: [r'[user1@DEVICE-01:~] ls'],
+    };
+    expect(colorRuleTemplates.keys.toSet(), normal.keys.toSet());
+    for (final MapEntry(key: device, value: templates) in colorRuleTemplates.entries) {
+      for (final t in templates) {
+        final rule = TerminalColorRule(device, t.pattern, t.color);
+        expect(rule.valid, isTrue, reason: '$device ${t.title}');
+        final match = rule.expression.firstMatch(t.sample);
+        expect(match?.start, 0, reason: '$device ${t.title}');
+        for (final line in normal[device]!) {
+          expect(rule.expression.hasMatch(line), isFalse, reason: '$device: $line');
+        }
+      }
+    }
+    final paloalto = RegExp(colorRuleTemplates[DeviceKind.paloalto]!.single.pattern);
+    expect(paloalto.firstMatch('admin@DEVICE-01(active)# show')![0], 'admin@DEVICE-01(active)');
+    final cisco = RegExp(colorRuleTemplates[DeviceKind.cisco]!.single.pattern);
+    expect(cisco.firstMatch('DEVICE-01(config-if)# shutdown')![0], 'DEVICE-01(config-if)');
+  });
+
+  testWidgets('a template opens the rule editor filled in and is marked once added', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('window_manager'),
+      (call) async => call.method.startsWith('is') ? false : null,
+    );
+    tester.view.physicalSize = const Size(1060, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final app = AppState();
+    await tester.pump();
+    await tester.pumpWidget(
+      ChangeNotifierProvider.value(
+        value: app,
+        child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.terminalColors)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final template = colorRuleTemplates[_device]!.single;
+    final card = find.byKey(ValueKey('color-template-${template.title}'));
+    await tester.ensureVisible(card);
+    await tester.pumpAndSettle();
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(_regexField).controller!.text, template.pattern);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final added = app.colorRulesFor(_device).single;
+    expect((added.pattern, added.color), (template.pattern, template.color));
+    expect(find.descendant(of: card, matching: find.text('Added')), findsOneWidget);
   });
 }

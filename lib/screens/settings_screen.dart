@@ -40,9 +40,8 @@ Future<void> showSettings(BuildContext context, {SettingsPage page = SettingsPag
 /// The pages of Settings, in the order the sidebar lists them.
 enum SettingsPage {
   general('General', Icons.tune),
-  // The app's theme and the SSH terminal's look on one page, so colours are
-  // set in one place.
   theme('Theme & colors', Icons.palette_outlined),
+  // The SSH terminal's look and its colour rules on one page.
   terminalColors('Terminal colors', Icons.format_color_text),
   hotkeys('Hotkeys', Icons.keyboard_outlined),
   connections('Connections', Icons.swap_vert),
@@ -88,13 +87,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _Section(children: [_PowerSaverSetting()]),
         ];
       case SettingsPage.theme:
-        return const [
-          _Section(title: 'App theme', children: [_ThemePicker()]),
-          SizedBox(height: 18),
-          _Section(title: 'SSH terminal', children: [_TerminalAppearance()]),
-        ];
+        return const [_Section(title: 'App theme', children: [_ThemePicker()])];
       case SettingsPage.terminalColors:
-        return const [_Section(children: [TerminalColorsPanel()])];
+        return const [
+          _Section(title: 'SSH terminal', children: [_TerminalAppearance()]),
+          SizedBox(height: 18),
+          _Section(children: [TerminalColorsPanel()]),
+        ];
       case SettingsPage.hotkeys:
         return const [_Section(children: [HotkeysPanel()])];
       case SettingsPage.connections:

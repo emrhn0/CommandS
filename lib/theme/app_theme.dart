@@ -197,6 +197,10 @@ class AppTheme {
       canvasColor: panel,
       dividerColor: border,
       hoverColor: hover,
+      // A press is a soft tint fading in over the whole control, as on a
+      // desktop, not Android's ripple spreading from the pointer.
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: selected,
       fontFamily: _uiFontFamily,
       textTheme: TextTheme(
         // What text fields type in: desktop size, not Material's 16.

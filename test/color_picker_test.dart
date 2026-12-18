@@ -24,7 +24,7 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider.value(
         value: app,
-        child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.theme)),
+        child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.terminalColors)),
       ),
     );
     await tester.pumpAndSettle();

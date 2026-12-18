@@ -59,7 +59,7 @@ void main() {
         // Every page, reached from the sidebar. An overflow on any fails.
         final expected = {
           SettingsPage.general: 'Applies to CommandS itself; sessions are not affected.',
-          SettingsPage.theme: 'Font',
+          SettingsPage.theme: 'App theme',
           SettingsPage.terminalColors: 'Device rules',
           SettingsPage.hotkeys: 'Open command palette',
           SettingsPage.connections: 'Export connections',
@@ -139,7 +139,7 @@ void main() {
       tester.getBottomLeft(find.widgetWithText(OutlinedButton, 'Export…')).dy,
     );
 
-    await tester.tap(find.byKey(const ValueKey('settings-nav-theme')));
+    await tester.tap(find.byKey(const ValueKey('settings-nav-terminalColors')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Size'));
     await tester.pumpAndSettle();
@@ -147,19 +147,23 @@ void main() {
     expect((tester.getCenter(find.text('Size')).dy - tester.getCenter(find.byType(Slider)).dy).abs(), lessThan(2));
   });
 
-  testWidgets('the app theme and the SSH terminal look share one page', (tester) async {
+  testWidgets('the SSH terminal look sits with the color rules, not the app theme', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_app(const SettingsScreen(initialPage: SettingsPage.theme), dark: true));
     await tester.pumpAndSettle();
 
-    expect(find.text('Theme & colors'), findsWidgets);
     expect(find.text('App theme'), findsOneWidget);
-    expect(find.text('SSH terminal'), findsOneWidget);
     expect(find.text('CommandS Light'), findsOneWidget);
+    expect(find.text('SSH terminal'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('settings-nav-terminalColors')));
+    await tester.pumpAndSettle();
+    expect(find.text('SSH terminal'), findsOneWidget);
     expect(find.text('Font'), findsWidgets);
-    expect(find.byKey(const ValueKey('settings-nav-terminal')), findsNothing);
+    expect(find.text('Device rules'), findsOneWidget);
+    expect(find.text('App theme'), findsNothing);
   });
 
   for (final width in [1100.0, 1374.0, 1920.0]) {
@@ -167,7 +171,7 @@ void main() {
       tester.view.physicalSize = Size(width, 1400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(_app(const SettingsScreen(initialPage: SettingsPage.theme), dark: true));
+      await tester.pumpWidget(_app(const SettingsScreen(initialPage: SettingsPage.terminalColors), dark: true));
       await tester.pumpAndSettle();
 
       final bgGroup = find.byKey(const ValueKey('terminal-group-background'));

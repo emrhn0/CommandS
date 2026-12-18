@@ -59,6 +59,80 @@ class TerminalColorRule {
   }
 }
 
+/// A ready-made rule offered in Settings: the user adds it and adjusts the
+/// colour. [title] is English, the key for tr(); [sample] shows what it matches.
+class ColorRuleTemplate {
+  const ColorRuleTemplate(this.title, this.pattern, this.color, this.sample);
+  final String title;
+  final String pattern;
+  final int color;
+  final String sample;
+}
+
+const _configColor = 0xffffb454;
+// Cisco-style `host(config...)#`, used by Cisco, Aruba and HPE ProCurve.
+const _configPrompt = r'^[\w.-]+\(config[^)]*\)(?=#)';
+const _rootPrompt = ColorRuleTemplate(
+  'Root shell',
+  r'^\[?root@[\w.-]+',
+  0xffff6b6b,
+  'root@server-01:~# systemctl status sshd',
+);
+
+const colorRuleTemplates = <DeviceKind, List<ColorRuleTemplate>>{
+  DeviceKind.paloalto: [
+    // Optional HA state: `admin@fw(active)#`.
+    ColorRuleTemplate(
+      'Config mode',
+      r'^[\w.-]+@[\w.-]+(?:\([\w-]+\))?(?=#)',
+      _configColor,
+      'admin@DEVICE-01# set deviceconfig system timezone UTC',
+    ),
+  ],
+  DeviceKind.cisco: [
+    ColorRuleTemplate('Config mode', _configPrompt, _configColor, 'DEVICE-01(config-if)# description uplink'),
+  ],
+  DeviceKind.aruba: [
+    ColorRuleTemplate('Config mode', _configPrompt, _configColor, 'DEVICE-01(config-if)# no shutdown'),
+  ],
+  DeviceKind.hpe: [
+    // Comware's system view `[host]` or ProCurve's `host(config)#`.
+    ColorRuleTemplate(
+      'Config mode',
+      r'^(?:\[[~*]?[\w.\-/:]+\]|[\w.-]+\(config[^)]*\)(?=#))',
+      _configColor,
+      '[DEVICE-01-GigabitEthernet1/0/1] undo shutdown',
+    ),
+  ],
+  DeviceKind.dell: [
+    // OS10 `conf-if-eth1/1/1`, OS6 `config-if-Gi1/0/1`.
+    ColorRuleTemplate(
+      'Config mode',
+      r'^[\w.-]+\(conf[^)]*\)(?=#)',
+      _configColor,
+      'DEVICE-01(conf-if-eth1/1/1)# no shutdown',
+    ),
+  ],
+  DeviceKind.huawei: [
+    ColorRuleTemplate(
+      'Config mode',
+      r'^\[[~*]?[\w.\-/:]+\]',
+      _configColor,
+      '[~DEVICE-01-GigabitEthernet0/0/1] undo shutdown',
+    ),
+  ],
+  DeviceKind.fortinet: [
+    ColorRuleTemplate(
+      'Config mode',
+      r'^[\w.-]+ \([\w.-]+\)(?= #)',
+      _configColor,
+      'DEVICE-01 (port1) # set allowaccess ping https ssh',
+    ),
+  ],
+  DeviceKind.linux: [_rootPrompt],
+  DeviceKind.vmware: [_rootPrompt],
+};
+
 typedef ColorRange = ({int start, int end, int color});
 typedef LineColors = Map<String, List<ColorRange>>;
 

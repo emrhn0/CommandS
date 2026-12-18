@@ -10,5 +10,10 @@ void main() {
       expect(overlay.resolve({WidgetState.hovered, WidgetState.selected}), Colors.transparent);
       expect(overlay.resolve({WidgetState.focused}), isNot(Colors.transparent));
     });
+
+    test('a press tints the control instead of spreading a ripple (${theme.brightness.name})', () {
+      expect(theme.splashFactory, NoSplash.splashFactory);
+      expect(theme.highlightColor, isNot(Colors.transparent));
+    });
   }
 }

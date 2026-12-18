@@ -71,7 +71,7 @@ void main() {
       late AppState app;
       await tester.pumpWidget(ChangeNotifierProvider(
         create: (_) => app = AppState(),
-        child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.theme)),
+        child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.terminalColors)),
       ));
       await tester.pumpAndSettle();
 
@@ -99,7 +99,7 @@ void main() {
       late AppState app;
       await tester.pumpWidget(ChangeNotifierProvider(
         create: (_) => app = AppState(),
-        child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.theme)),
+        child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.terminalColors)),
       ));
       await tester.pumpAndSettle();
 
@@ -154,7 +154,7 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(ChangeNotifierProvider(
         create: (_) => AppState(),
-        child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.theme)),
+        child: const MaterialApp(home: SettingsScreen(initialPage: SettingsPage.terminalColors)),
       ));
       await tester.pumpAndSettle();
 
